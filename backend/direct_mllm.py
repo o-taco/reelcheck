@@ -1,0 +1,294 @@
+"""DIRECT method: one multimodal model watches and listens to the whole reel.
+
+    python direct_mllm.py reel.mp4                                 print JSON
+    python direct_mllm.py reels/ --out results/direct [--runs N]   one JSON per reel and run
+"""
+import argparse
+import hashlib
+import json
+import os
+import random
+import sys
+import time
+from pathlib import Path
+
+import httpx
+from dotenv import load_dotenv
+from google import genai
+from google.genai import errors, types
+
+from rubric import (CATEGORY_IDS, OUTPUT_FORMAT, SCORING_RULES, rubric_text,
+                    score_vector, validate_result)
+from video import MIME_TYPES, BadVideo, probe_duration
+
+SYSTEM_PROMPT = f"""\
+You rate persuasion and bias techniques in short-form videos. Watch the whole reel and
+listen to its audio (speech, music and sound effects) before you score it.
+
+{rubric_text()}
+
+{SCORING_RULES}
+
+{OUTPUT_FORMAT}"""
+USER_PROMPT = "This reel is {duration:.1f} seconds long. Score it."
+
+# Google has deprecated this for recent Gemini models and may ignore it, so measure
+# repeatability with --runs N and compare.py --consistency instead of assuming it.
+TEMPERATURE = 0
+
+MAX_ATTEMPTS = 4
+BACKOFF_SECONDS = 2
+REQUEST_TIMEOUT_SECONDS = 120
+FILE_POLL_SECONDS = 2
+FILE_TIMEOUT_SECONDS = 120
+
+
+class ModelError(RuntimeError):
+    """The model call failed for good. The message is safe to show users."""
+
+
+def settings():
+    """Read at call time so .env files and tests can change them."""
+    fps = float(os.getenv("DIRECT_FPS") or 4)
+    if not 0 < fps <= 24:
+        raise ValueError("DIRECT_FPS must be above 0 and at most 24")
+    return {
+        "model": os.getenv("DIRECT_MODEL") or "gemini-3.8-flash",
+        "fps": fps,
+        # Google's limit is 20 MB per request AFTER base64, which adds a third.
+        "inline_max_bytes": float(os.getenv("DIRECT_INLINE_MAX_MB") or 14) * 1_000_000,
+    }
+
+
+def config_id(model, fps):
+    """Short hash of model + fps + prompt. Used as the cache key."""
+    key = json.dumps([model, fps, SYSTEM_PROMPT, USER_PROMPT])
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
+def make_client():
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        raise ModelError("GEMINI_API_KEY is not set.")
+    return genai.Client(
+        api_key=key,
+        http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_SECONDS * 1000),
+    )
+
+
+def with_retry(call):
+    """Run call(), retrying 429s, 5xxs and network drops with exponential backoff."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            return call()
+        except errors.APIError as error:
+            code = error.code or 0
+            if code != 429 and code < 500:
+                _log(f"Gemini rejected the request: {error}")
+                raise ModelError(f"The model rejected the request (error {code}).") from error
+            problem = error
+            message = ("The model is over its rate limit or quota. Try again later." if code == 429
+                       else "The model is having problems right now. Try again later.")
+        except httpx.TransportError as error:
+            problem, message = error, "Could not reach the model. Try again later."
+        if attempt == MAX_ATTEMPTS:
+            _log(f"Giving up after {attempt} attempts: {problem}")
+            raise ModelError(message) from problem
+        wait = BACKOFF_SECONDS * 2 ** (attempt - 1) + random.random()
+        _log(f"{type(problem).__name__} {getattr(problem, 'code', '')}, retrying in {wait:.0f}s")
+        time.sleep(wait)
+
+
+def analyze_direct(video, client=None):
+    """Score one reel. Raises BadVideo or ModelError."""
+    path = Path(video)
+    mime = MIME_TYPES.get(path.suffix.lower())
+    if mime is None:
+        raise BadVideo(f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
+    duration = probe_duration(path)
+    cfg = settings()
+    client = client or make_client()
+    started = time.monotonic()
+
+    uploaded = None
+    if path.stat().st_size <= cfg["inline_max_bytes"]:
+        source = {"inline_data": types.Blob(data=path.read_bytes(), mime_type=mime)}
+    else:
+        uploaded = _upload(client, path, mime)
+        source = {"file_data": types.FileData(file_uri=uploaded.uri, mime_type=mime)}
+
+    tokens = {"input": 0, "output": 0, "thinking": 0, "total": 0}
+    try:
+        contents = types.Content(role="user", parts=[
+            types.Part(**source, video_metadata=types.VideoMetadata(fps=cfg["fps"])),
+            types.Part(text=USER_PROMPT.format(duration=duration)),
+        ])
+        for _ in range(2):  # ask once more if the answer is unusable
+            response = with_retry(lambda: client.models.generate_content(
+                model=cfg["model"],
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    temperature=TEMPERATURE,
+                    response_mime_type="application/json",
+                ),
+            ))
+            _add_tokens(tokens, response.usage_metadata)
+            raw = response.text or ""  # None when the model blocks the video
+            result = validate_result(raw, duration)
+            if result["valid"]:
+                break
+            _log(f"Unusable model output: {raw[:200]!r}")
+        else:
+            raise ModelError("The model did not return usable scores for this reel.")
+    finally:
+        if uploaded is not None:
+            _delete(client, uploaded)
+
+    return {
+        "reel": path.stem,
+        "method": "direct",
+        **result,
+        "model": cfg["model"],
+        "fps": cfg["fps"],
+        "config_id": config_id(cfg["model"], cfg["fps"]),
+        "duration": round(duration, 2),
+        "seconds": round(time.monotonic() - started, 2),
+        "tokens": tokens,
+        "raw_output": raw,
+    }
+
+
+def _upload(client, path, mime):
+    """Upload through the Files API and wait until Google has processed the video."""
+    def send():
+        # A file handle, not a path: the SDK would send a path's name to Google,
+        # and reel names are often full of emoji.
+        with open(path, "rb") as handle:
+            return client.files.upload(file=handle, config=types.UploadFileConfig(mime_type=mime))
+
+    uploaded = with_retry(send)
+    try:
+        deadline = time.monotonic() + FILE_TIMEOUT_SECONDS
+        while uploaded.state != types.FileState.ACTIVE:
+            if uploaded.state == types.FileState.FAILED:
+                raise ModelError("Google could not process this video.")
+            if time.monotonic() > deadline:
+                raise ModelError("Google took too long to process this video.")
+            time.sleep(FILE_POLL_SECONDS)
+            uploaded = with_retry(lambda: client.files.get(name=uploaded.name))
+    except BaseException:
+        _delete(client, uploaded)
+        raise
+    return uploaded
+
+
+def _delete(client, uploaded):
+    try:
+        client.files.delete(name=uploaded.name)
+    except Exception as error:  # not worth failing over: Google deletes it after 48 h
+        _log(f"Could not delete the uploaded file: {error}")
+
+
+def _add_tokens(total, usage):
+    for key, field in (("input", "prompt_token_count"), ("output", "candidates_token_count"),
+                       ("thinking", "thoughts_token_count"), ("total", "total_token_count")):
+        total[key] += getattr(usage, field, None) or 0
+
+
+def _log(message):
+    print(message, file=sys.stderr)
+
+
+# ---------------------------------------------------------------- command line
+
+
+def run_folder(source, out, runs=1, client=None):
+    """Analyze every reel. Returns (done, cached, failed, total tokens)."""
+    source, out = Path(source), Path(out)
+    reels = [source] if source.is_file() else sorted(
+        p for p in source.iterdir() if p.suffix.lower() in MIME_TYPES)
+    stems = [p.stem.lower() for p in reels]
+    clashes = sorted({s for s in stems if stems.count(s) > 1})
+    if clashes:
+        raise ValueError(f"Two reels share a name, rename one: {', '.join(clashes)}")
+    cfg = settings()
+    wanted = config_id(cfg["model"], cfg["fps"])
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"{len(reels)} reels, {runs} run(s), {cfg['model']} at {cfg['fps']:g} fps, config {wanted}")
+
+    done = cached = failed = total = 0
+    for reel in reels:
+        for run in range(1, runs + 1):
+            target = out / f"{reel.stem}.run{run}.json"
+            label = f"{reel.stem} run {run}"
+            if _is_cached(target, wanted):
+                cached += 1
+                print(f"{label}: cached")
+                continue
+            try:
+                client = client or make_client()
+                result = analyze_direct(reel, client)
+                _save(target, {**result, "run": run})
+            except Exception as error:  # one bad reel must not stop the batch
+                failed += 1
+                print(f"{label}: FAILED: {error}")
+                continue
+            done += 1
+            used = result["tokens"]["total"]
+            total += used
+            scores = "  ".join(f"{c}={s}" for c, s in zip(CATEGORY_IDS, score_vector(result)))
+            print(f"{label}: {scores}  ({result['seconds']:.0f}s, {used:,} tokens)")
+    print(f"Done: {done} analyzed, {cached} cached, {failed} failed, {total:,} tokens used")
+    return done, cached, failed, total
+
+
+def _is_cached(path, wanted_config):
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        return saved["config_id"] == wanted_config and saved["valid"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _save(path, result):
+    """Write then rename, so Ctrl+C can't leave half a file behind."""
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(path)
+
+
+def _positive(text):
+    number = int(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):  # Windows consoles choke on emoji otherwise
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    parser = argparse.ArgumentParser(description="Score reels with one multimodal model.")
+    parser.add_argument("source", type=Path, help="a reel, or a folder of reels")
+    parser.add_argument("--out", type=Path, help="folder for result files (required for a folder)")
+    parser.add_argument("--runs", type=_positive, default=1, help="repeat each reel N times")
+    args = parser.parse_args(argv)
+    if not args.source.exists():
+        parser.error(f"{args.source} does not exist")
+    if args.out is None and (args.source.is_dir() or args.runs > 1):
+        parser.error("--out is needed for a folder or for --runs")
+    try:
+        if args.out is None:
+            print(json.dumps(analyze_direct(args.source), indent=2, ensure_ascii=False))
+            return 0
+        failed = run_folder(args.source, args.out, args.runs)[2]
+        return 1 if failed else 0
+    except (ValueError, RuntimeError) as error:  # includes BadVideo and ModelError
+        _log(f"Error: {error}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

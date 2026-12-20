@@ -1,0 +1,135 @@
+# ReelCheck
+
+ReelCheck finds persuasion techniques in short videos and shows where they happen. It scores four
+things from 0 to 3: selective edits, loaded words, emotional cues and exaggeration. It rates the
+technique, not whether the video is true.
+
+We built two methods and compare both against human labels:
+
+- **Direct**: one AI model watches and listens to the whole reel.
+- **Text**: the reel is turned into a written script, and a text-only model scores the script. (Not built yet.)
+
+Website: https://o-taco.github.io/reelcheck
+
+## Setup (Windows, PowerShell)
+
+You need Python 3.12 and ffmpeg (`winget install Gyan.FFmpeg`, then reopen the terminal).
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r backend\requirements-dev.txt
+Copy-Item .env.example .env
+```
+
+If PowerShell won't run the activate script, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+
+Get a key at https://aistudio.google.com/apikey and put it in `.env`. Never commit that file.
+
+## Run it
+
+All commands run from `backend/` with the venv on.
+
+```powershell
+cd backend
+python -m pytest                                              # tests, no API calls
+
+python direct_mllm.py ..\reels\reel01.mp4                     # one reel, prints JSON
+python direct_mllm.py ..\reels --out results\direct --runs 3  # whole folder, 3 times each
+```
+
+Finished reels are cached, so you can stop and rerun without paying twice. Changing the model,
+fps or prompt reruns everything.
+
+To try the website, use two terminals, then open http://localhost:8000:
+
+```powershell
+python -m uvicorn app:app --port 7860       # in backend/
+python -m http.server 8000 -d docs          # in the main folder
+```
+
+## Label reels
+
+1. Put the videos in `reels/` with simple names: `reel01.mp4`, `reel02.mp4`.
+2. Each person copies `labels/template.csv` to their own file, such as `labels/raymond.csv`.
+3. Watch each reel twice, the second time with attention to cuts and sound. Score every category:
+   0 not present, 1 mild or brief, 2 clear or deliberate, 3 heavy and drives the reel. The full
+   definitions are in `backend/rubric.py`. If you can't decide between two scores, pick the lower one.
+4. Label alone. Don't look at each other's scores or the model's scores first.
+5. Check how well you agree:
+   `python compare.py --agreement ..\labels\a.csv ..\labels\b.csv`.
+   If kappa is below 0.6, talk about the rubric definitions, then label again.
+6. Talk through the reels you scored differently and save the agreed scores as `labels/human.csv`.
+
+Use some reels for improving prompts and keep the others for the final comparison. Testing on the
+reels you tuned on makes the results look better than they are.
+
+## Compare
+
+```powershell
+python compare.py --human ..\labels\human.csv --methods results\direct results\text
+python compare.py --consistency results\direct
+```
+
+- **kappa**: agreement beyond luck. Big misses count more. 1 is perfect, 0 is luck, our target is 0.6.
+- **F1**: how well a method spots that a technique is there at all (score 1 or more).
+- **MAE**: how many points off it is on average.
+
+With only a few reels these numbers jump around a lot, so always report how many reels you used.
+
+## Deploy
+
+The website runs on GitHub Pages and the backend on Render's free plan.
+
+### 1. GitHub
+
+With the [GitHub CLI](https://cli.github.com) signed in, from the main folder:
+
+```powershell
+git init -b main
+git add .
+git status          # check that .env and videos are NOT listed
+git commit -m "ReelCheck"
+gh repo create reelcheck --public --source . --push
+```
+
+### 2. Render (backend)
+
+1. Sign in at https://dashboard.render.com with GitHub.
+2. **New → Web Service**, connect GitHub and pick the `reelcheck` repo.
+3. Fill in the form:
+   - Language: **Docker**
+   - Branch: `main`
+   - Root Directory: `backend`
+   - Dockerfile Path: leave the default (`./Dockerfile`, relative to the root directory)
+   - Instance type: **Free**
+   - Environment variable: `GEMINI_API_KEY`, your key
+   - Advanced → Health Check Path: `/health`
+4. Click **Deploy web service** and wait for the build.
+5. Open `https://<your-service>.onrender.com/health`. It should say `"status":"ok"`.
+6. Open the same page on a phone using mobile data. `your_ip` should be different from the one on your
+   computer. If it's the same, the daily limit is counting everyone as one person.
+
+### 3. GitHub Pages (website)
+
+1. In `docs/index.html`, set `SERVER_URL` to your Render address, without a slash at the end.
+2. Commit and push:
+
+   ```powershell
+   git add docs/index.html
+   git commit -m "Connect the website to the backend"
+   git push
+   ```
+
+3. In the repo on GitHub: **Settings → Pages → Deploy from a branch**, branch `main`, folder `/docs`,
+   **Save**. After a minute or two the site is at https://o-taco.github.io/reelcheck.
+
+From then on, every push to `main` updates the website, and Render redeploys when `backend/` changed.
+
+### Good to know
+
+- The free server sleeps after 15 idle minutes and takes about a minute to wake. Open the site a couple
+  of minutes before a demo.
+- The daily limit is per visitor and resets when the server restarts. Also set a spending limit on the
+  Gemini key's project in Google AI Studio.

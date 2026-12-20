@@ -1,0 +1,172 @@
+"""ReelCheck API. Holds the Gemini key so the website never has to."""
+import ipaddress
+import logging
+import os
+import tempfile
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+
+from direct_mllm import ModelError, analyze_direct
+from text_method import analyze_text
+from video import MIME_TYPES, BadVideo, probe_duration
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+log = logging.getLogger("uvicorn.error")
+
+MAX_UPLOAD_MB = float(os.getenv("MAX_UPLOAD_MB") or 50)
+MAX_VIDEO_SECONDS = float(os.getenv("MAX_VIDEO_SECONDS") or 180)
+REELS_PER_IP_PER_DAY = int(os.getenv("REELS_PER_IP_PER_DAY") or 30)
+MAX_UPLOAD_BYTES = int(MAX_UPLOAD_MB * 1_000_000)
+TOO_BIG = f"This file is too big. The limit is {MAX_UPLOAD_MB:g} MB."
+
+# Only these keys are sent back, so raw_output and anything new stay private by default.
+PUBLIC_KEYS = ("method", "scores", "evidence", "summary", "warnings",
+               "model", "fps", "config_id", "duration", "seconds", "tokens")
+
+
+# Cloudflare's own addresses (https://www.cloudflare.com/ips). Hosts like Render may put it
+# in front of us, and then its address shows up where we look for the visitor's.
+CLOUDFLARE = [ipaddress.ip_network(n) for n in (
+    "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+    "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+    "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+    "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+    "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
+    "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+)]
+
+
+class BodyLimit:
+    """Stop oversized uploads while they arrive, before they fill the disk."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = MAX_UPLOAD_BYTES + 100_000  # room for the multipart wrapping
+        seen = 0
+
+        async def limited():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > limit:
+                raise HTTPException(413, TOO_BIG)
+            return message
+
+        await self.app(scope, limited, send)
+
+
+class DailyLimit:
+    """Counts reels per IP per UTC day, in memory (a restart resets it)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.day = None
+        self.used = {}
+
+    def take(self, ip):
+        with self.lock:
+            today = datetime.now(timezone.utc).date()
+            if today != self.day:
+                self.day, self.used = today, {}
+            if self.used.get(ip, 0) >= REELS_PER_IP_PER_DAY:
+                return False
+            self.used[ip] = self.used.get(ip, 0) + 1
+            return True
+
+    def give_back(self, ip):
+        with self.lock:
+            if self.used.get(ip, 0) > 0:
+                self.used[ip] -= 1
+
+
+def client_ip(request):
+    """The visitor's IP behind the host's proxies.
+
+    Proxies append to X-Forwarded-For, so anything on the left can be faked by the
+    visitor. Read from the right and take the first address that isn't a proxy's.
+    """
+    forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
+    for part in reversed(forwarded.split(",")):
+        try:
+            address = ipaddress.ip_address(part.strip())
+        except ValueError:
+            continue
+        if address.is_global and not any(address in network for network in CLOUDFLARE):
+            if address.version == 6:  # one home network owns a whole /64
+                return str(ipaddress.ip_network((address, 64), strict=False))
+            return str(address)
+    return request.client.host if request.client else "unknown"
+
+
+app = FastAPI(title="ReelCheck")
+daily_limit = DailyLimit()
+app.add_middleware(BodyLimit)
+app.add_middleware(  # added last = outermost, so error responses get CORS headers too
+    CORSMiddleware,
+    allow_origins=["https://o-taco.github.io"],
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_methods=["GET", "POST"],
+)
+
+
+@app.get("/health")
+def health(request: Request):
+    return {
+        "status": "ok",
+        "your_ip": client_ip(request),  # to check the daily limit sees real visitors
+        "limits": {
+            "upload_mb": MAX_UPLOAD_MB,
+            "video_seconds": MAX_VIDEO_SECONDS,
+            "reels_per_day": REELS_PER_IP_PER_DAY,
+        },
+    }
+
+
+@app.post("/analyze")
+def analyze(request: Request, file: UploadFile = File(),
+            method: Literal["direct", "text"] = Form("direct")):
+    # A plain def: FastAPI runs it in a thread, so slow model calls don't block others.
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in MIME_TYPES:
+        raise HTTPException(400, f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
+    if (file.size or 0) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, TOO_BIG)
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / f"reel{suffix}"  # never use the visitor's file name
+        with path.open("wb") as out:
+            while chunk := file.file.read(1024 * 1024):
+                out.write(chunk)
+        try:
+            duration = probe_duration(path)
+        except BadVideo as error:
+            raise HTTPException(400, str(error)) from error
+        if duration > MAX_VIDEO_SECONDS:
+            raise HTTPException(400, f"This video is {duration:.0f} seconds long. "
+                                     f"The limit is {MAX_VIDEO_SECONDS:g} seconds.")
+        ip = client_ip(request)
+        if not daily_limit.take(ip):
+            raise HTTPException(429, f"You have used all {REELS_PER_IP_PER_DAY} reels for today. "
+                                     "Come back tomorrow.")
+        try:
+            result = analyze_direct(path) if method == "direct" else analyze_text(path)
+        except NotImplementedError as error:
+            daily_limit.give_back(ip)
+            raise HTTPException(501, f"The {method} method isn't built yet.") from error
+        except ModelError as error:
+            log.error("Model error: %s", error)
+            raise HTTPException(502, str(error)) from error
+        except Exception as error:
+            log.exception("Analysis crashed")
+            raise HTTPException(500, "Something went wrong on our side.") from error
+    return {key: result[key] for key in PUBLIC_KEYS if key in result}

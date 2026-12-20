@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReelCheck</title>
+<meta name="description" content="See which persuasion techniques a short video uses.">
+<script>
+  // Put the backend's Render address here, with no slash at the end.
+  const SERVER_URL = "https://YOUR-SERVICE.onrender.com";
+  const BACKEND_URL = ["localhost", "127.0.0.1"].includes(location.hostname)
+    ? "http://localhost:7860" : SERVER_URL;
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --accent: #004aad;
+    --bg: #f4f2ec;
+    --ink: #1d1c19;
+    --muted: #625e55;
+    --line: #d9d5ca;
+    --track: #e6e2d7;
+    --error: #a4161a;
+    --transcript: #7c3aed;
+    --audio: #c2410c;
+    --visual: #0f8a6a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 720px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { margin: 0; font-size: 2rem; letter-spacing: -0.02em; color: var(--accent); }
+  h2 { margin: 40px 0 14px; font-size: 1.15rem; }
+  p { margin: 0; }
+  .lede { margin: 6px 0 28px; }
+  .muted { color: var(--muted); font-size: 0.875rem; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* form */
+  .drop {
+    display: block; padding: 28px 20px; text-align: center; cursor: pointer;
+    border: 2px dashed #a9a498; border-radius: 10px; overflow-wrap: anywhere;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); }
+  .drop:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .drop input, .methods input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .drop strong { color: var(--accent); }
+  fieldset { border: 0; padding: 0; margin: 20px 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+  .methods { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .methods label {
+    padding: 12px 14px; border: 2px solid var(--line); border-radius: 10px; cursor: pointer;
+  }
+  .methods label:has(:checked) { border-color: var(--accent); background: #fff; }
+  .methods label:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .methods span { display: block; }
+  #submit {
+    width: 100%; padding: 13px; border: 0; border-radius: 10px;
+    background: var(--accent); color: #fff; font-weight: 600;
+  }
+  #submit:hover { background: #003a88; }
+  #submit:disabled { background: #7a776f; cursor: default; }
+  form .muted { margin-top: 12px; }
+
+  /* status */
+  #status { margin-top: 20px; }
+  #status.error { color: var(--error); font-weight: 600; }
+  #progress { height: 4px; margin-top: 12px; border-radius: 2px; background: var(--track); overflow: hidden; }
+  #progress::after {
+    content: ""; display: block; width: 35%; height: 100%; background: var(--accent);
+    animation: slide 1.6s ease-in-out infinite;
+  }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  @media (prefers-reduced-motion: reduce) { #progress::after { animation: none; width: 100%; } }
+
+  /* results */
+  .score { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin-bottom: 18px; }
+  .score b { font-weight: 600; }
+  .bar {
+    grid-column: 1 / -1; height: 10px; border-radius: 4px; overflow: hidden;
+    background: var(--track);
+  }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+  .score .muted { grid-column: 1 / -1; }
+
+  video { display: block; max-width: 100%; max-height: 420px; margin: 0 auto 18px; border-radius: 10px; background: #000; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 12px; }
+  .dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+  .transcript { background: var(--transcript); }
+  .audio { background: var(--audio); }
+  .visual { background: var(--visual); }
+
+  .row { display: grid; grid-template-columns: 124px 1fr; align-items: center; border-top: 1px solid var(--line); }
+  .row > span { font-size: 0.875rem; }
+  .lane { position: relative; min-height: 30px; }
+  .mark { position: absolute; height: 20px; min-width: 10px; padding: 0; border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--bg); }
+  .mark:hover, .mark:focus-visible { filter: brightness(0.8); z-index: 1; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; z-index: 2; }
+  .axis { display: flex; justify-content: space-between; margin-left: 124px; border-top: 1px solid var(--line); padding-top: 4px; }
+  #tip {
+    position: fixed; z-index: 10; max-width: 260px; padding: 8px 10px; border-radius: 6px;
+    background: var(--ink); color: #fff; font-size: 0.8125rem; pointer-events: none;
+  }
+
+  #evidence { list-style: none; margin: 18px 0 0; padding: 0; }
+  #evidence button {
+    display: grid; grid-template-columns: 92px 1fr; gap: 2px 12px; width: 100%;
+    padding: 10px 6px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left;
+  }
+  #evidence button:hover { background: #ebe8df; }
+  #evidence time { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }
+  #evidence .what { overflow-wrap: anywhere; }
+  #evidence .muted { grid-column: 2; }
+  #foot { margin-top: 32px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+  @media (max-width: 480px) {
+    main { padding-top: 28px; }
+    .row { grid-template-columns: 1fr; padding-top: 6px; }
+    .axis { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>ReelCheck</h1>
+  <p class="lede">See which persuasion techniques a short video uses, and where.</p>
+
+  <form id="form">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".mp4,.mov,.m4v,.webm">
+      <span id="filename"><strong>Choose a reel</strong> or drop it here</span>
+      <span class="muted" id="limits" style="display:block">MP4, MOV or WebM, up to 50 MB and 180 seconds</span>
+    </label>
+    <fieldset>
+      <legend>Method</legend>
+      <div class="methods">
+        <label><input type="radio" name="method" value="direct" checked>
+          <strong>Direct</strong><span class="muted">One model watches and listens to the reel</span></label>
+        <label><input type="radio" name="method" value="text">
+          <strong>Text</strong><span class="muted">The reel becomes a script, then gets scored</span></label>
+      </div>
+    </fieldset>
+    <button id="submit" disabled>Check this reel</button>
+    <p class="muted">Your video goes to our server and to Google's Gemini AI. We don't keep a copy, but don't upload anything private.</p>
+  </form>
+
+  <div id="status" role="status"></div>
+  <div id="progress" hidden></div>
+
+  <section id="results" hidden>
+    <h2 id="results-title" tabindex="-1">Summary</h2>
+    <p id="summary"></p>
+    <h2>Scores</h2>
+    <div id="scores"></div>
+    <h2>Timeline</h2>
+    <video id="video" controls playsinline></video>
+    <p id="no-evidence" hidden>No techniques were pointed out in this reel.</p>
+    <div id="timeline">
+      <div class="legend muted">
+        <span><i class="dot transcript"></i>Words</span>
+        <span><i class="dot audio"></i>Sound</span>
+        <span><i class="dot visual"></i>Visuals</span>
+      </div>
+      <div id="rows"></div>
+      <div class="axis muted"><span>0:00</span><span id="axis-mid"></span><span id="axis-end"></span></div>
+      <ul id="evidence"></ul>
+    </div>
+    <p class="muted" id="foot"></p>
+  </section>
+  <div id="tip" hidden></div>
+</main>
+
+<script>
+const CATEGORIES = [
+  ["selective_edits", "Selective edits", "Cuts that remove or hide context"],
+  ["loaded_words", "Loaded words", "Charged labels or absolutes instead of evidence"],
+  ["emotional_cues", "Emotional cues", "Music, zooms and effects that push a feeling"],
+  ["exaggeration", "Exaggeration", "Making things sound bigger or smaller than they are"],
+];
+const CHANNELS = { transcript: "Words", audio: "Sound", visual: "Visuals" };
+const LEVELS = ["Not present", "Mild", "Clear", "Heavy"];
+const GIVE_UP_MS = 5 * 60 * 1000;
+const WAKING = "Can't reach the server. It may be waking up, so wait a minute and try again.";
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;  // never innerHTML: this text comes from a model
+  return node;
+};
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+const limits = { upload_mb: 50, video_seconds: 180 };
+let file = null, videoUrl = null, busy = false, duration = 0;
+
+// Wakes a sleeping server while the visitor picks a file, and fetches the real limits.
+fetch(`${BACKEND_URL}/health`).then((r) => r.json()).then((health) => {
+  Object.assign(limits, health.limits);
+  $("limits").textContent =
+    `MP4, MOV or WebM, up to ${limits.upload_mb} MB and ${limits.video_seconds} seconds`;
+}).catch(() => {});
+
+function setStatus(text, isError = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("error", isError);
+}
+
+function choose(picked) {
+  if (!picked || busy) return;
+  file = null;
+  $("submit").disabled = true;
+  $("results").hidden = true;
+  $("filename").textContent = picked.name;
+  if (!/\.(mp4|mov|m4v|webm)$/i.test(picked.name)) {
+    return setStatus("That file type isn't supported. Use an MP4, MOV or WebM video.", true);
+  }
+  if (picked.size > limits.upload_mb * 1e6) {
+    return setStatus(`That file is too big. The limit is ${limits.upload_mb} MB.`, true);
+  }
+  setStatus("");
+  file = picked;
+  $("submit").disabled = false;
+  if (videoUrl) URL.revokeObjectURL(videoUrl);
+  videoUrl = URL.createObjectURL(file);
+  $("video").hidden = false;
+  $("video").src = videoUrl;
+}
+
+$("file").addEventListener("change", (e) => choose(e.target.files[0]));
+$("drop").addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+$("drop").addEventListener("dragleave", () => $("drop").classList.remove("over"));
+$("drop").addEventListener("drop", (e) => {
+  e.preventDefault();
+  $("drop").classList.remove("over");
+  choose(e.dataTransfer.files[0]);
+});
+$("video").addEventListener("error", () => { $("video").hidden = true; });  // some phone formats don't play here
+$("video").addEventListener("loadedmetadata", () => {
+  if (!busy && file && $("video").duration > limits.video_seconds + 1) {
+    file = null;
+    $("submit").disabled = true;
+    setStatus(`That video is too long. The limit is ${limits.video_seconds} seconds.`, true);
+  }
+});
+
+function errorMessage(status, detail) {
+  if (typeof detail === "string") return detail;  // our backend writes these for people
+  if (status === 413) return "That file is too big.";
+  if (status === 422) return "The server didn't understand that upload. Pick the file again.";
+  if (status >= 500 || status === 404) return WAKING;
+  return `Something went wrong (error ${status}). Try again.`;
+}
+
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!file || busy) return;
+  busy = true;
+  $("submit").disabled = $("file").disabled = true;
+  $("results").hidden = true;
+  $("progress").hidden = false;
+  setStatus("Checking your reel. This usually takes 10 to 60 seconds.");
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const seconds = Math.round((Date.now() - started) / 1000);
+    $("submit").textContent = `Checking… ${seconds}s`;
+    if (seconds === 60) setStatus("Still working. Longer reels and busy times can take a few minutes.");
+  }, 1000);
+  $("submit").textContent = "Checking…";
+
+  const body = new FormData();
+  body.append("method", new FormData($("form")).get("method"));
+  body.append("file", file);
+  try {
+    const response = await fetch(`${BACKEND_URL}/analyze`, {
+      method: "POST", body, signal: AbortSignal.timeout(GIVE_UP_MS),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.scores) setStatus(errorMessage(response.status, data.detail), true);
+    else { setStatus(""); show(data); }
+  } catch (error) {
+    setStatus(error.name === "TimeoutError" ? "This took too long, so we stopped. Try again." : WAKING, true);
+  } finally {
+    clearInterval(timer);
+    busy = false;
+    $("submit").textContent = "Check this reel";
+    $("submit").disabled = $("file").disabled = false;
+    $("progress").hidden = true;
+  }
+});
+
+function show(data) {
+  duration = data.duration;
+  $("summary").textContent = data.summary || "The model didn't write a summary for this reel.";
+
+  $("scores").replaceChildren(...CATEGORIES.map(([id, name, hint]) => {
+    const value = data.scores[id];
+    const row = el("div", "score");
+    const bar = el("div", "bar");
+    const fill = el("i");
+    fill.style.width = `${(value / 3) * 100}%`;
+    bar.append(fill);
+    row.append(el("b", "", name), el("span", "", `${LEVELS[value]} (${value} of 3)`), bar, el("span", "muted", hint));
+    return row;
+  }));
+
+  $("timeline").hidden = !data.evidence.length;
+  $("no-evidence").hidden = data.evidence.length > 0;
+  $("rows").replaceChildren(...CATEGORIES.map(([id, name]) =>
+    timelineRow(name, data.evidence.filter((e) => e.category === id))));
+  $("axis-mid").textContent = clock(duration / 2);
+  $("axis-end").textContent = clock(duration);
+  const names = Object.fromEntries(CATEGORIES);
+  $("evidence").replaceChildren(...data.evidence.map((e) => {
+    const item = el("li");
+    const button = el("button");
+    button.type = "button";
+    const where = el("span", "muted");
+    where.append(el("i", `dot ${e.channel}`), `${CHANNELS[e.channel]} · ${names[e.category]}`);
+    button.append(el("time", "", when(e)), el("span", "what", e.evidence), where);
+    button.addEventListener("click", () => seek(e.start));
+    item.append(button);
+    return item;
+  }));
+
+  $("foot").textContent = "These scores rate techniques, not whether the reel is true. AI makes mistakes, so check the evidence yourself. "
+    + `Scored by ${data.model} in ${Math.round(data.seconds)} seconds.`;
+  $("results").hidden = false;
+  movePlayhead();
+  $("results-title").focus();
+}
+
+const when = (e) => Math.floor(e.end) > Math.floor(e.start) ? `${clock(e.start)}–${clock(e.end)}` : clock(e.start);
+
+function timelineRow(name, items) {
+  const row = el("div", "row");
+  const lane = el("div", "lane");
+  const tracks = [];  // end of the last mark in each track, so overlapping marks stack
+  const gap = duration * 0.03;
+  for (const e of items) {
+    let track = tracks.findIndex((end) => end <= e.start);
+    if (track < 0) track = tracks.length;
+    tracks[track] = Math.max(e.end, e.start + gap);
+    const mark = el("button", `mark ${e.channel}`);
+    mark.type = "button";
+    mark.setAttribute("aria-label", `${when(e)}, ${CHANNELS[e.channel]}: ${e.evidence}`);
+    mark.style.left = `min(${(e.start / duration) * 100}%, 100% - 10px)`;
+    mark.style.width = `${((e.end - e.start) / duration) * 100}%`;
+    mark.style.top = `${5 + track * 24}px`;
+    mark.addEventListener("click", () => seek(e.start));
+    for (const type of ["mouseenter", "focus"]) mark.addEventListener(type, () => showTip(mark, e));
+    for (const type of ["mouseleave", "blur"]) mark.addEventListener(type, () => { $("tip").hidden = true; });
+    lane.append(mark);
+  }
+  lane.style.height = `${6 + Math.max(1, tracks.length) * 24}px`;
+  lane.append(el("div", "playhead"));
+  row.append(el("span", "", name), lane);
+  return row;
+}
+
+function showTip(mark, e) {
+  const tip = $("tip");
+  tip.textContent = `${when(e)} · ${CHANNELS[e.channel]}: ${e.evidence}`;
+  tip.hidden = false;
+  const box = mark.getBoundingClientRect();
+  const left = Math.min(box.left, innerWidth - tip.offsetWidth - 12);
+  tip.style.left = `${Math.max(12, left)}px`;
+  tip.style.top = `${box.top - tip.offsetHeight - 8}px`;
+}
+
+function seek(seconds) {
+  if ($("video").hidden) return;
+  $("video").currentTime = seconds;
+  $("video").scrollIntoView({ block: "nearest" });
+}
+
+function movePlayhead() {
+  const at = duration ? Math.min(100, ($("video").currentTime / duration) * 100) : 0;
+  for (const line of document.querySelectorAll(".playhead")) {
+    line.hidden = $("video").hidden;
+    line.style.left = `${at}%`;
+  }
+}
+$("video").addEventListener("timeupdate", movePlayhead);
+$("video").addEventListener("seeking", movePlayhead);
+</script>
+</body>
+</html>

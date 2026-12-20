@@ -1,0 +1,57 @@
+# ReelCheck
+
+A high school AI Olympiad camp project by two partners. It detects persuasion and bias
+techniques in short videos (Reels, TikToks) with two competing methods, scored on the same
+rubric and compared against human labels.
+
+- **DIRECT** (`backend/direct_mllm.py`, the repo owner's): one multimodal model watches and listens to the reel.
+- **TEXT** (`backend/text_method.py`, Raymond's, still a stub): transcript + keyframe + audio
+  descriptions become one script, and a text-only model scores the script.
+
+Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" feed profile.
+
+## Map
+
+- `backend/rubric.py`: the shared contract. Categories, prompt text, `validate_result`, `score_vector`.
+- `backend/video.py`: ffprobe helper and allowed file types.
+- `backend/app.py`: FastAPI. Runs on Render's free plan (Docker, root directory `backend`), holds the API key.
+- `backend/compare.py`: kappa, F1, MAE. No sklearn, on purpose.
+- `docs/index.html`: the whole website. One file, no build step, served by GitHub Pages.
+- `labels/`: human label CSVs. `results/` and `reels/` are gitignored.
+
+## Commands (PowerShell, from `backend/`, with the venv on)
+
+    python -m pytest
+    python -m uvicorn app:app --port 7860 --reload
+    python direct_mllm.py ../reels --out results/direct --runs 3
+    python compare.py --human ../labels/human.csv --methods results/direct results/text
+
+## Rules
+
+- **Don't call the real Gemini API unless the user says so.** It costs money. Tests use `FakeGemini`
+  in `tests/conftest.py`.
+- Never print, log, commit or return the API key. `raw_output` never leaves the server: the API
+  sends only `PUBLIC_KEYS`.
+- Changes to `rubric.py` affect both methods and the human labels. Both partners agree first.
+  Any change to prompt text changes `config_id`, so every reel gets re-run.
+- Both methods use `rubric_text()`, `SCORING_RULES` and `OUTPUT_FORMAT` unchanged. Otherwise the
+  comparison measures prompts, not methods.
+- `valid: False` from `validate_result` means the zeros are placeholders. Never save or compare them.
+- Don't tune prompts on the same labeled reels used for the final comparison.
+- The rubric scores technique, not truth, and favors no political side.
+- Error messages in `ModelError`, `BadVideo` and `HTTPException` are shown to visitors: plain words,
+  no internals.
+- Keep it simple. Both partners should be able to read and explain every file.
+
+## Gotchas
+
+- Gemini samples video at 1 fps by default, which misses fast cuts. We set `DIRECT_FPS=4`.
+- Gemini's request limit is 20 MB after base64, so files over 14 MB go through the Files API.
+- `temperature=0` is deprecated and may be ignored by newer Gemini models. Measure repeatability
+  with `--runs` and `--consistency`.
+- The daily limit is kept in memory, so it resets when the server restarts. Render's free plan
+  restarts it after every 15 idle minutes.
+- `GET /health` returns `your_ip`, the address the daily limit counts. If different visitors see the
+  same one, `client_ip()` needs fixing.
+- The server has 512 MB of RAM and 0.1 CPU: don't load models like Whisper on it, call an API.
+- Pushing to `main` with changes in `backend/` deploys right away.

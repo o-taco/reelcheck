@@ -1,0 +1,15 @@
+# secrets
+.env
+
+# videos and model output
+reels/
+results/
+*.mp4
+*.mov
+*.m4v
+*.webm
+
+# python
+.venv/
+__pycache__/
+.pytest_cache/
