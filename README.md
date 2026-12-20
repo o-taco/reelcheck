@@ -78,6 +78,31 @@ python compare.py --consistency results\direct
 
 With only a few reels these numbers jump around a lot, so always report how many reels you used.
 
+## Experiments
+
+These test what the model really pays attention to. Use the same reels for each.
+
+**Does it use the sound?** Run the reels again with the audio removed, then compare the two runs:
+
+```powershell
+python direct_mllm.py ..\reels --out results\direct_noaudio --no-audio
+python compare.py --human ..\labels\human.csv --methods results\direct results\direct_noaudio
+```
+
+If emotional cues barely drop without sound, the model wasn't really listening.
+
+**Does it miss fast cuts?** Run with `$env:DIRECT_FPS = "1"` into `results\direct_fps1`, then compare the
+same way. Run `Remove-Item Env:DIRECT_FPS` afterwards.
+
+**Are its cuts real?** ffmpeg finds the actual cuts, and this checks every cut the model claimed against them:
+
+```powershell
+python check_evidence.py results\direct ..\reels
+```
+
+It prints how many claimed cuts match a real one, and how many would match by luck alone. Only the
+first number being much higher than the second means the model is really watching for cuts.
+
 ## Deploy
 
 The website runs on GitHub Pages and the backend on Render's free plan.

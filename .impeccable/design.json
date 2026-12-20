@@ -1,0 +1,355 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-20T23:53:29+00:00",
+  "title": "Design System: ReelCheck",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Warm Ground",
+        "canonical": "oklch(96.1% 0.008 91)",
+        "tonalRamp": [
+          "#0c0b07",
+          "#262521",
+          "#43423d",
+          "#63615c",
+          "#84827d",
+          "#a7a59f",
+          "#cbc9c3",
+          "#f0eee8"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Card Paper",
+        "canonical": "oklch(99.4% 0.007 89)",
+        "tonalRamp": [
+          "#0c0b08",
+          "#262521",
+          "#43423e",
+          "#63615d",
+          "#84827e",
+          "#a7a5a0",
+          "#cbc9c4",
+          "#f0eee9"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(19.1% 0.000 90)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "oklch(44.3% 0.014 85)",
+        "tonalRamp": [
+          "#0e0b05",
+          "#28251e",
+          "#45423a",
+          "#656159",
+          "#868279",
+          "#a9a49c",
+          "#cdc9bf",
+          "#f3eee4"
+        ]
+      },
+      "blue": {
+        "role": "primary",
+        "displayName": "ReelCheck Blue",
+        "canonical": "oklch(43.7% 0.171 259)",
+        "tonalRamp": [
+          "#020a1e",
+          "#09234c",
+          "#163f7f",
+          "#245db6",
+          "#4680dc",
+          "#78a6ee",
+          "#a9cbff",
+          "#dcf0ff"
+        ]
+      },
+      "blue-dark": {
+        "role": "primary",
+        "displayName": "Pressed Blue",
+        "canonical": "oklch(35.7% 0.132 258)",
+        "tonalRamp": [
+          "#030b1a",
+          "#102543",
+          "#214271",
+          "#3361a3",
+          "#5483c8",
+          "#81a7de",
+          "#b0cbf3",
+          "#e0f0ff"
+        ]
+      },
+      "error": {
+        "role": "neutral",
+        "displayName": "Error Red",
+        "canonical": "oklch(46.2% 0.175 27)",
+        "tonalRamp": [
+          "#1b0302",
+          "#460f0d",
+          "#751f1c",
+          "#a8302c",
+          "#cf554d",
+          "#e7867c",
+          "#fbb5ac",
+          "#ffe3de"
+        ]
+      },
+      "channel-words": {
+        "role": "channel",
+        "displayName": "Words Violet",
+        "canonical": "oklch(54.1% 0.247 293)",
+        "tonalRamp": [
+          "#0e0324",
+          "#2a1058",
+          "#4a2191",
+          "#6c34d0",
+          "#8c5cf7",
+          "#ab8dff",
+          "#ccbbff",
+          "#efe7ff"
+        ]
+      },
+      "channel-sound": {
+        "role": "channel",
+        "displayName": "Sound Orange",
+        "canonical": "oklch(55.3% 0.174 38)",
+        "tonalRamp": [
+          "#1b0300",
+          "#451101",
+          "#742303",
+          "#a63607",
+          "#cd5a34",
+          "#e5896c",
+          "#fab7a2",
+          "#ffe4d8"
+        ]
+      },
+      "channel-visuals": {
+        "role": "channel",
+        "displayName": "Visuals Green",
+        "canonical": "oklch(56.4% 0.110 169)",
+        "tonalRamp": [
+          "#000f09",
+          "#002d20",
+          "#004f3b",
+          "#017357",
+          "#399578",
+          "#74b59d",
+          "#a8d5c3",
+          "#dcf5eb"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Card title, wordmark (34px, 28px on phones), drop-frame heading (28px)."
+      },
+      "numeral": {
+        "displayName": "Numeral",
+        "purpose": "The four score numbers in the ratings card."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section headings such as 'Where it happens'."
+      },
+      "sentence": {
+        "displayName": "Sentence",
+        "purpose": "The card's descriptor sentence; score words inside are 800."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Reading text, buttons, evidence lines."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Meta, notes, legend, footer. Axis and tooltip use 14px."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Category names in score cells only."
+      }
+    },
+    "rules": [
+      {
+        "name": "thin",
+        "value": "2px solid #141414",
+        "purpose": "Inside things: cells, switch, status, timeline rows, evidence lines."
+      },
+      {
+        "name": "standard",
+        "value": "3px solid #141414",
+        "purpose": "Main areas: header, column divider, card bars, reel frame, footer."
+      },
+      {
+        "name": "card",
+        "value": "6px solid #141414",
+        "purpose": "The ratings card frame only."
+      }
+    ],
+    "shadows": [
+      {
+        "name": "mark-gap",
+        "value": "0 0 0 2px #f4f2ec",
+        "purpose": "Ground-coloured ring that cuts overlapping timeline marks apart. Not a shadow; the only box-shadow allowed."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-land",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Ratings card draw-in."
+      },
+      {
+        "name": "land",
+        "value": "clip-path: inset(0 0 100% 0) to inset(0), 0.5s, cells staggered 80ms",
+        "purpose": "Sentence and score cells wipe in from the top when a result lands. Off under prefers-reduced-motion."
+      },
+      {
+        "name": "meter",
+        "value": "translateX(-100%) to translateX(340%), 1.4s ease-in-out infinite",
+        "purpose": "Loading bar under the reel while checking. A still full bar under prefers-reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "760px",
+        "purpose": "At and below: one column (card, reel, timeline), 2x2 score cells, stacked timeline rows."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Main Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one primary action: choose a reel to check.",
+      "html": "<button class=\"ds-pick\">Check a reel</button>",
+      "css": ":host { --ground:#f4f2ec; --paper:#fffdf8; --ink:#141414; --muted:#57534b; --blue:#004aad; --blue-dark:#00387f; --error:#a4161a; --transcript:#7c3aed; --audio:#c2410c; --visual:#0f8a6a; } .ds-pick { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; font-size:17px; display:inline-block; padding:10px 22px; border:2px solid var(--blue); border-radius:0; background:var(--blue); color:#fff; font-weight:700; cursor:pointer; } .ds-pick:hover { background:var(--blue-dark); border-color:var(--blue-dark); } .ds-pick:focus-visible { outline:3px solid var(--blue); outline-offset:3px; } .ds-pick.busy { background:var(--muted); border-color:var(--muted); cursor:progress; }"
+    },
+    {
+      "name": "Method Switch",
+      "kind": "chip",
+      "refersTo": "switch-option",
+      "description": "Segmented Direct/Text choice in the header.",
+      "html": "<div class=\"ds-methods\" role=\"radiogroup\"><button class=\"ds-opt on\" role=\"radio\" aria-checked=\"true\">Direct</button><button class=\"ds-opt\" role=\"radio\" aria-checked=\"false\">Text</button></div>",
+      "css": ":host { --ground:#f4f2ec; --paper:#fffdf8; --ink:#141414; --muted:#57534b; --blue:#004aad; --blue-dark:#00387f; --error:#a4161a; --transcript:#7c3aed; --audio:#c2410c; --visual:#0f8a6a; } .ds-methods { display:inline-flex; border:2px solid var(--ink); background:var(--ground); } .ds-opt { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; font-size:17px; padding:8px 16px; font-weight:600; border:0; border-radius:0; background:none; color:var(--ink); cursor:pointer; } .ds-opt + .ds-opt { border-left:2px solid var(--ink); } .ds-opt.on { background:var(--ink); color:var(--ground); } .ds-opt:hover:not(.on) { background:#e8e5dc; } .ds-opt:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }"
+    },
+    {
+      "name": "Ratings Card",
+      "kind": "card",
+      "refersTo": "ratings-card",
+      "description": "Signature component: title bar, descriptor sentence and four score cells inside a 6px frame.",
+      "html": "<article class=\"ds-card\"><div class=\"ds-top\"><h1 class=\"ds-display\">ReelCheck rating</h1><span>Direct method · 24 s</span></div><p class=\"ds-sentence\">Uses <b>heavy loaded words</b>, <b>clear emotional cues</b> and <b>mild selective edits</b>. No exaggeration found.</p><div class=\"ds-cells\"><div class=\"ds-cell\"><small>Selective edits</small><strong>1</strong><em>Mild</em></div><div class=\"ds-cell high\"><small>Loaded words</small><strong>3</strong><em>Heavy</em></div><div class=\"ds-cell high\"><small>Emotional cues</small><strong>2</strong><em>Clear</em></div><div class=\"ds-cell\"><small>Exaggeration</small><strong>0</strong><em>None</em></div></div></article>",
+      "css": ":host { --ground:#f4f2ec; --paper:#fffdf8; --ink:#141414; --muted:#57534b; --blue:#004aad; --blue-dark:#00387f; --error:#a4161a; --transcript:#7c3aed; --audio:#c2410c; --visual:#0f8a6a; } .ds-card { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; color:var(--ink); border:6px solid var(--ink); background:var(--paper); } .ds-display, .ds-cell strong { font-weight: 900; font-stretch: 70%; text-transform: uppercase; line-height: 0.95; margin:0; } .ds-top { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 16px; padding:14px 22px; border-bottom:3px solid var(--ink); } .ds-top h1 { font-size:40px; } .ds-top span { font-weight:600; font-size:15px; color:var(--muted); } .ds-sentence { margin:0; padding:16px 22px; border-bottom:3px solid var(--ink); font-size:21px; line-height:1.3; text-wrap:pretty; animation:ds-land .5s cubic-bezier(0.16,1,0.3,1) both; } .ds-sentence b { font-weight:800; } .ds-cells { display:grid; grid-template-columns:repeat(4,1fr); } .ds-cell { padding:12px 18px 14px; border-left:2px solid var(--ink); min-width:0; animation:ds-land .5s cubic-bezier(0.16,1,0.3,1) both; } .ds-cell:first-child { border-left:0; } .ds-cell:nth-child(2){animation-delay:.08s} .ds-cell:nth-child(3){animation-delay:.16s} .ds-cell:nth-child(4){animation-delay:.24s} .ds-cell small { display:block; min-height:2.5em; font-weight:700; font-size:13px; line-height:1.25; text-transform:uppercase; letter-spacing:0.03em; } .ds-cell strong { display:block; font-size:60px; font-variant-numeric:tabular-nums; } .ds-cell em { font-style:normal; font-size:15px; } .ds-cell.high strong { color:var(--blue); } @keyframes ds-land { from { clip-path:inset(0 0 100% 0); } to { clip-path:inset(0); } } @media (prefers-reduced-motion: reduce) { .ds-sentence, .ds-cell { animation:none; } }"
+    },
+    {
+      "name": "Reel Frame",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Empty 9:16 drop frame, dashed until a video is loaded.",
+      "html": "<div class=\"ds-frame\" tabindex=\"0\" role=\"button\"><div><b>Drop a reel here</b><span>MP4, MOV or WebM · up to 50 MB and 180 seconds</span></div></div>",
+      "css": ":host { --ground:#f4f2ec; --paper:#fffdf8; --ink:#141414; --muted:#57534b; --blue:#004aad; --blue-dark:#00387f; --error:#a4161a; --transcript:#7c3aed; --audio:#c2410c; --visual:#0f8a6a; } .ds-frame { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; font-size:17px; color:var(--ink); display:grid; place-items:center; aspect-ratio:9/16; width:220px; padding:24px; border:3px dashed var(--ink); background:var(--paper); text-align:center; cursor:pointer; } .ds-frame:hover { background:#e9eef8; } .ds-frame:focus-visible { outline:3px solid var(--blue); outline-offset:2px; } .ds-frame b { display:block; font-size:28px; margin-bottom:10px; font-weight: 900; font-stretch: 70%; text-transform: uppercase; line-height: 0.95; } .ds-frame span { color:var(--muted); font-size:15px; }"
+    },
+    {
+      "name": "Status Box",
+      "kind": "custom",
+      "refersTo": "status-error",
+      "description": "Plain-words status line; red border and text on error.",
+      "html": "<div class=\"ds-status error\">That file is too big. The limit is 50 MB.</div>",
+      "css": ":host { --ground:#f4f2ec; --paper:#fffdf8; --ink:#141414; --muted:#57534b; --blue:#004aad; --blue-dark:#00387f; --error:#a4161a; --transcript:#7c3aed; --audio:#c2410c; --visual:#0f8a6a; } .ds-status { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; font-size:17px; padding:12px 16px; border:2px solid var(--ink); background:var(--paper); color:var(--ink); font-weight:600; } .ds-status.error { border-color:var(--error); color:var(--error); }"
+    },
+    {
+      "name": "Timeline Row",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "One category lane with channel-coloured marks and the ink playhead.",
+      "html": "<div class=\"ds-rows\"><div class=\"ds-row\"><span>Loaded words</span><div class=\"ds-lane\"><button class=\"ds-mark\" style=\"left:10%;width:18%;background:var(--transcript)\" aria-label=\"0:03 words\"></button><button class=\"ds-mark\" style=\"left:52%;width:8%;background:var(--audio)\" aria-label=\"0:15 sound\"></button><button class=\"ds-mark\" style=\"left:70%;width:12%;background:var(--visual)\" aria-label=\"0:21 visuals\"></button><div class=\"ds-playhead\" style=\"left:40%\"></div></div></div></div>",
+      "css": ":host { --ground:#f4f2ec; --paper:#fffdf8; --ink:#141414; --muted:#57534b; --blue:#004aad; --blue-dark:#00387f; --error:#a4161a; --transcript:#7c3aed; --audio:#c2410c; --visual:#0f8a6a; } .ds-rows { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; color:var(--ink); border-bottom:2px solid var(--ink); } .ds-row { display:grid; grid-template-columns:150px 1fr; align-items:center; border-top:2px solid var(--ink); } .ds-row > span { font-weight:600; font-size:15px; padding-right:10px; } .ds-lane { position:relative; height:40px; } .ds-mark { position:absolute; top:11px; height:18px; min-width:10px; padding:0; border:0; border-radius:0; box-shadow:0 0 0 2px var(--ground); cursor:pointer; } .ds-mark:hover, .ds-mark:focus-visible { filter:brightness(0.75); z-index:1; } .ds-mark:focus-visible { outline:3px solid var(--blue); outline-offset:2px; } .ds-playhead { position:absolute; top:0; bottom:0; width:3px; margin-left:-1px; background:var(--ink); pointer-events:none; z-index:2; }"
+    },
+    {
+      "name": "Evidence Line",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Clickable moment: blue timestamp, evidence text, muted channel and category.",
+      "html": "<ul class=\"ds-evidence\"><li><button><time>0:03–0:07</time><span>Calls the plan a disaster</span><span class=\"ds-muted\"><i class=\"ds-dot\"></i>Words · Loaded words</span></button></li></ul>",
+      "css": ":host { --ground:#f4f2ec; --paper:#fffdf8; --ink:#141414; --muted:#57534b; --blue:#004aad; --blue-dark:#00387f; --error:#a4161a; --transcript:#7c3aed; --audio:#c2410c; --visual:#0f8a6a; } .ds-evidence { list-style:none; margin:0; padding:0; border-bottom:2px solid var(--ink); } .ds-evidence button { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; font-size:17px; color:var(--ink); display:grid; grid-template-columns:100px 1fr; gap:2px 14px; width:100%; padding:12px 4px; border:0; border-top:2px solid var(--ink); background:none; text-align:left; cursor:pointer; } .ds-evidence button:hover { background:#e9e6dd; } .ds-evidence button:focus-visible { outline:3px solid var(--blue); outline-offset:2px; } .ds-evidence time { font-weight:800; color:var(--blue); font-variant-numeric:tabular-nums; } .ds-muted { grid-column:2; font-size:15px; color:var(--muted); } .ds-dot { display:inline-block; width:12px; height:12px; margin-right:6px; vertical-align:-1px; background:var(--transcript); }"
+    },
+    {
+      "name": "Tooltip",
+      "kind": "custom",
+      "refersTo": "tooltip",
+      "description": "Ink tooltip shown on hover or focus of a timeline mark.",
+      "html": "<div class=\"ds-tip\">0:03–0:07 · Words: Calls the plan a disaster</div>",
+      "css": ":host { --ground:#f4f2ec; --paper:#fffdf8; --ink:#141414; --muted:#57534b; --blue:#004aad; --blue-dark:#00387f; --error:#a4161a; --transcript:#7c3aed; --audio:#c2410c; --visual:#0f8a6a; } .ds-tip { font-family: Archivo, 'Arial Narrow', Arial, sans-serif; display:inline-block; max-width:280px; padding:8px 10px; background:var(--ink); color:#fff; font-size:14px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Ratings Board",
+    "overview": "Every reel gets a ratings card, like the boxed card shown before a movie trailer: a heavy black frame, a sentence that says what the reel does, and four big numbers. The rest of the site is built from the same material: a warm off-white page cut into areas by thick square black rules. Nothing floats, nothing is rounded, nothing glows.\n\nThe voice is loud but short. Display text is Archivo squeezed to 70% width at weight 900, in capitals. Everything people actually read is normal-width Archivo at 17px. Blue is the brand colour and is kept for things that matter: the wordmark, the main button, high scores and timestamps.",
+    "keyCharacteristics": [
+      "Square everywhere: no radius, no drop shadows.",
+      "Areas are split by black rules in three weights (2, 3, 6 px).",
+      "Condensed black capitals for display and numerals, normal width for text.",
+      "Blue means \"brand, action or high score\", never decoration.",
+      "Three channel colours (words, sound, visuals) appear only in the timeline and its legend."
+    ],
+    "rules": [
+      {
+        "name": "The Blue Means Something Rule",
+        "body": "Blue is only for the brand, the main action and scores that are Clear or Heavy (2 or 3). A score of 0 or 1 stays ink. If blue is on something just to look nice, take it off.",
+        "section": "colors"
+      },
+      {
+        "name": "The Channel Colours Stay in the Timeline Rule",
+        "body": "Violet, orange and green identify words, sound and visuals. Outside the timeline and its legend they don't appear.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Widths Rule",
+        "body": "Condensed (70%) is only for display text and numerals. Anything longer than a few words is normal width.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Numbers Rule",
+        "body": "Scores, timestamps and the time axis use tabular figures so digits line up.",
+        "section": "typography"
+      },
+      {
+        "name": "The Rules Not Shadows Rule",
+        "body": "To separate or raise something, use an ink rule (2px thin, 3px standard, 6px for the ratings card only), never a shadow. The one exception is a 2px ring in the ground colour around timeline marks, which cuts overlapping marks apart; it is a gap, not a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do split areas with ink rules: 2px for inside things, 3px for main areas, 6px only around the ratings card.",
+      "Do keep every corner square (0px).",
+      "Do use condensed (70%) Archivo 900 capitals for titles and numerals, and normal-width Archivo 17px for reading text.",
+      "Do colour a score blue only when it is 2 or more.",
+      "Do keep `#004aad` and `#f4f2ec`; they are the team's colours.",
+      "Do give every animation a reduced-motion fallback."
+    ],
+    "donts": [
+      "Don't add drop shadows, glows or rounded corners.",
+      "Don't use the channel colours outside the timeline and its legend.",
+      "Don't set long text in the condensed width.",
+      "Don't use blue as decoration or red for anything but errors."
+    ]
+  }
+}

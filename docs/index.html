@@ -4,186 +4,254 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ReelCheck</title>
-<meta name="description" content="See which persuasion techniques a short video uses.">
+<meta name="description" content="See which persuasion techniques a short video uses, and where.">
 <script>
   // Put the backend's Render address here, with no slash at the end.
   const SERVER_URL = "https://reelcheck-zaxn.onrender.com";
   const BACKEND_URL = ["localhost", "127.0.0.1"].includes(location.hostname)
     ? "http://localhost:7860" : SERVER_URL;
 </script>
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  @font-face {
+    font-family: "Archivo";
+    src: url("fonts/archivo-latin.woff2") format("woff2");
+    font-weight: 400 900;
+    font-stretch: 62% 125%;
+    font-display: swap;
+  }
   :root {
     color-scheme: light;
-    --accent: #004aad;
-    --bg: #f4f2ec;
-    --ink: #1d1c19;
-    --muted: #625e55;
-    --line: #d9d5ca;
-    --track: #e6e2d7;
+    --ground: #f4f2ec;
+    --paper: #fffdf8;
+    --ink: #141414;
+    --muted: #57534b;
+    --blue: #004aad;
+    --blue-dark: #00387f;
     --error: #a4161a;
+    --rule: 3px solid var(--ink);
+    --thin: 2px solid var(--ink);
     --transcript: #7c3aed;
     --audio: #c2410c;
     --visual: #0f8a6a;
+    --side: clamp(20px, 4vw, 56px);
+    accent-color: var(--blue);
+    scrollbar-color: var(--ink) var(--ground);
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  ::selection { background: var(--blue); color: #fff; }
+  html { background: var(--ground); }
   body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; min-height: 100dvh;
+    margin: 0; color: var(--ink);
+    font: 17px/1.45 Archivo, "Arial Narrow", Arial, sans-serif;
+    font-stretch: 100%;
   }
-  main { max-width: 720px; margin: 0 auto; padding: 48px 20px 80px; }
-  h1 { margin: 0; font-size: 2rem; letter-spacing: -0.02em; color: var(--accent); }
-  h2 { margin: 40px 0 14px; font-size: 1.15rem; }
-  p { margin: 0; }
-  .lede { margin: 6px 0 28px; }
-  .muted { color: var(--muted); font-size: 0.875rem; }
-  button { font: inherit; color: inherit; cursor: pointer; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  h1, h2, p, ul { margin: 0; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .display { font-weight: 900; font-stretch: 70%; text-transform: uppercase; line-height: 0.95; }
 
-  /* form */
-  .drop {
-    display: block; padding: 28px 20px; text-align: center; cursor: pointer;
-    border: 2px dashed #a9a498; border-radius: 10px; overflow-wrap: anywhere;
+  /* header */
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px;
+    padding: 14px var(--side); border-bottom: var(--rule);
   }
-  .drop:hover, .drop.over { border-color: var(--accent); }
-  .drop:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .drop input, .methods input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .drop strong { color: var(--accent); }
-  fieldset { border: 0; padding: 0; margin: 20px 0; min-width: 0; }
-  legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
-  .methods { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .methods label {
-    padding: 12px 14px; border: 2px solid var(--line); border-radius: 10px; cursor: pointer;
+  .wordmark { font-size: 34px; color: var(--blue); letter-spacing: 0.01em; }
+  .methods { display: flex; margin: 0 0 0 auto; padding: 0; border: var(--thin); }
+  .methods legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .methods label { position: relative; padding: 8px 16px; font-weight: 600; cursor: pointer; }
+  .methods label + label { border-left: var(--thin); }
+  .methods input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0; }
+  .methods label:has(:checked) { background: var(--ink); color: var(--ground); }
+  .methods label:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .methods label:hover:not(:has(:checked)) { background: #e8e5dc; }
+  .pick {
+    display: inline-block; padding: 10px 22px; border: 2px solid var(--blue);
+    background: var(--blue); color: #fff; font-weight: 700; cursor: pointer;
   }
-  .methods label:has(:checked) { border-color: var(--accent); background: #fff; }
-  .methods label:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .methods span { display: block; }
-  #submit {
-    width: 100%; padding: 13px; border: 0; border-radius: 10px;
-    background: var(--accent); color: #fff; font-weight: 600;
-  }
-  #submit:hover { background: #003a88; }
-  #submit:disabled { background: #7a776f; cursor: default; }
-  form .muted { margin-top: 12px; }
+  .pick:hover { background: var(--blue-dark); border-color: var(--blue-dark); }
+  .pick:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 3px; }
+  .pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .pick.busy { background: var(--muted); border-color: var(--muted); cursor: progress; }
 
-  /* status */
-  #status { margin-top: 20px; }
-  #status.error { color: var(--error); font-weight: 600; }
-  #progress { height: 4px; margin-top: 12px; border-radius: 2px; background: var(--track); overflow: hidden; }
-  #progress::after {
-    content: ""; display: block; width: 35%; height: 100%; background: var(--accent);
-    animation: slide 1.6s ease-in-out infinite;
+  /* layout */
+  main {
+    flex: 1; display: grid; grid-template-columns: minmax(280px, 400px) 1fr; grid-template-rows: auto 1fr;
+    grid-template-areas: "stage card" "stage rest";
   }
-  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
-  @media (prefers-reduced-motion: reduce) { #progress::after { animation: none; width: 100%; } }
+  #top { grid-area: card; padding-bottom: 8px; }
+  .rest { grid-area: rest; padding-top: 0; }
+  .stage { grid-area: stage; padding: 32px var(--side); border-right: var(--rule); }
+  .stage-inner { position: sticky; top: 24px; width: min(100%, 324px); }
+  .results { padding: 32px var(--side) 56px; min-width: 0; max-width: 980px; }
 
-  /* results */
-  .score { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin-bottom: 18px; }
-  .score b { font-weight: 600; }
-  .bar {
-    grid-column: 1 / -1; height: 10px; border-radius: 4px; overflow: hidden;
-    background: var(--track);
+  /* the reel frame */
+  .frame {
+    position: relative; display: grid; place-items: center; aspect-ratio: 9 / 16;
+    border: var(--rule); background: var(--paper); text-align: center; cursor: pointer;
   }
-  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
-  .score .muted { grid-column: 1 / -1; }
+  .frame:not(.has-video) { border-style: dashed; }
+  .frame.over, .frame:hover { background: #e9eef8; }
+  .frame.has-video { cursor: default; background: #000; }
+  .frame.has-video:hover { background: #000; }
+  .frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .frame .empty { padding: 24px; }
+  .frame .empty b { display: block; font-size: 28px; margin-bottom: 10px; }
+  .frame .empty span { color: var(--muted); font-size: 15px; }
+  .filename { margin-top: 12px; font-size: 15px; color: var(--muted); overflow-wrap: anywhere; }
+  .meter { height: 6px; margin-top: 10px; background: #dedad0; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 30%; background: var(--blue); animation: run 1.4s ease-in-out infinite; }
+  @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
-  video { display: block; max-width: 100%; max-height: 420px; margin: 0 auto 18px; border-radius: 10px; background: #000; }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 12px; }
-  .dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+  /* status line */
+  #status:empty { display: none; }
+  #status { margin-bottom: 20px; padding: 12px 16px; border: var(--thin); background: var(--paper); font-weight: 600; }
+  #status.error { border-color: var(--error); color: var(--error); }
+
+  /* the ratings card */
+  .card { border: 6px solid var(--ink); background: var(--paper); }
+  .card-top {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px;
+    padding: 14px 22px; border-bottom: var(--rule);
+  }
+  .card-top h1 { font-size: clamp(32px, 4vw, 46px); }
+  .card-top span { font-weight: 600; font-size: 15px; color: var(--muted); }
+  .sentence { padding: 16px 22px; border-bottom: var(--rule); font-size: clamp(19px, 2vw, 23px); line-height: 1.3; text-wrap: pretty; }
+  .sentence b { font-weight: 800; }
+  .cells { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .cell { padding: 12px 18px 14px; border-left: var(--thin); min-width: 0; }
+  .cell:first-child { border-left: 0; }
+  .cell small { display: block; min-height: 2.5em; font-weight: 700; font-size: 13px; line-height: 1.25; text-transform: uppercase; letter-spacing: 0.03em; }
+  .cell strong { display: block; font-size: clamp(48px, 6vw, 68px); font-variant-numeric: tabular-nums; }
+  .cell em { font-style: normal; font-size: 15px; }
+  .cell.high strong { color: var(--blue); }
+  .card.example .cell strong, .card.example .sentence { color: var(--muted); }
+  .card.waiting .cell strong { color: #c9c4b8; }
+  .card.landed .cell { animation: land 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .card.landed .cell:nth-child(2) { animation-delay: 0.08s; }
+  .card.landed .cell:nth-child(3) { animation-delay: 0.16s; }
+  .card.landed .cell:nth-child(4) { animation-delay: 0.24s; }
+  .card.landed .sentence { animation: land 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  @keyframes land { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+  .note { margin-top: 14px; font-size: 15px; color: var(--muted); }
+
+  /* timeline */
+  h2 { margin: 36px 0 12px; font-size: 24px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 10px; font-size: 15px; }
+  .dot { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
   .transcript { background: var(--transcript); }
   .audio { background: var(--audio); }
   .visual { background: var(--visual); }
+  .rows { border-bottom: var(--thin); }
+  .row { display: grid; grid-template-columns: 150px 1fr; align-items: center; border-top: var(--thin); }
+  .row > span { font-weight: 600; font-size: 15px; padding-right: 10px; }
+  .lane { position: relative; min-height: 40px; }
+  .mark { position: absolute; height: 18px; min-width: 10px; padding: 0; border: 0; box-shadow: 0 0 0 2px var(--ground); cursor: pointer; }
+  .mark:hover, .mark:focus-visible { filter: brightness(0.75); z-index: 1; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--ink); pointer-events: none; z-index: 2; }
+  .axis { display: flex; justify-content: space-between; margin-left: 150px; padding-top: 4px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #tip { position: fixed; z-index: 10; max-width: 280px; padding: 8px 10px; background: var(--ink); color: #fff; font-size: 14px; pointer-events: none; }
 
-  .row { display: grid; grid-template-columns: 124px 1fr; align-items: center; border-top: 1px solid var(--line); }
-  .row > span { font-size: 0.875rem; }
-  .lane { position: relative; min-height: 30px; }
-  .mark { position: absolute; height: 20px; min-width: 10px; padding: 0; border: 0; border-radius: 4px; box-shadow: 0 0 0 2px var(--bg); }
-  .mark:hover, .mark:focus-visible { filter: brightness(0.8); z-index: 1; }
-  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; z-index: 2; }
-  .axis { display: flex; justify-content: space-between; margin-left: 124px; border-top: 1px solid var(--line); padding-top: 4px; }
-  #tip {
-    position: fixed; z-index: 10; max-width: 260px; padding: 8px 10px; border-radius: 6px;
-    background: var(--ink); color: #fff; font-size: 0.8125rem; pointer-events: none;
-  }
-
-  #evidence { list-style: none; margin: 18px 0 0; padding: 0; }
+  #evidence { list-style: none; padding: 0; margin-top: 20px; border-bottom: var(--thin); }
   #evidence button {
-    display: grid; grid-template-columns: 92px 1fr; gap: 2px 12px; width: 100%;
-    padding: 10px 6px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left;
+    display: grid; grid-template-columns: 100px 1fr; gap: 2px 14px; width: 100%;
+    padding: 12px 4px; border: 0; border-top: var(--thin); background: none; text-align: left; cursor: pointer;
   }
-  #evidence button:hover { background: #ebe8df; }
-  #evidence time { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }
+  #evidence button:hover { background: #e9e6dd; }
+  #evidence time { font-weight: 800; color: var(--blue); font-variant-numeric: tabular-nums; }
   #evidence .what { overflow-wrap: anywhere; }
-  #evidence .muted { grid-column: 2; }
-  #foot { margin-top: 32px; padding-top: 14px; border-top: 1px solid var(--line); }
+  #evidence .muted { grid-column: 2; font-size: 15px; color: var(--muted); }
 
-  @media (max-width: 480px) {
-    main { padding-top: 28px; }
+  footer { padding: 18px var(--side) 28px; border-top: var(--rule); font-size: 15px; color: var(--muted); }
+
+  @media (max-width: 760px) {
+    header { gap: 10px 12px; }
+    .wordmark { font-size: 28px; width: 100%; }
+    .methods { margin: 0; }
+    .pick { margin-left: auto; padding: 10px 16px; }
+    main { grid-template-columns: 1fr; grid-template-areas: "card" "stage" "rest"; }
+    .stage { padding: 0 var(--side) 8px; border-right: 0; }
+    .stage-inner { position: static; margin: 0 auto; width: min(100%, 300px); }
+    .results { padding: 24px var(--side); }
+    .rest { padding-top: 0; }
+    .cells { grid-template-columns: 1fr 1fr; }
+    .cell:nth-child(3) { border-left: 0; }
+    .cell:nth-child(n+3) { border-top: var(--thin); }
     .row { grid-template-columns: 1fr; padding-top: 6px; }
     .axis { margin-left: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card.landed .cell, .card.landed .sentence { animation: none; }
+    .meter i { animation: none; width: 100%; }
   }
 </style>
 </head>
 <body>
+<header>
+  <span class="wordmark display">ReelCheck</span>
+  <fieldset class="methods">
+    <legend>Method</legend>
+    <label title="One AI model watches and listens to the reel"><input type="radio" name="method" value="direct" checked>Direct</label>
+    <label title="The reel becomes a script, then gets scored"><input type="radio" name="method" value="text">Text</label>
+  </fieldset>
+  <label class="pick" id="pick"><input type="file" id="file" accept=".mp4,.mov,.m4v,.webm"><span id="pick-text">Check a reel</span></label>
+</header>
+
 <main>
-  <h1>ReelCheck</h1>
-  <p class="lede">See which persuasion techniques a short video uses, and where.</p>
+  <section class="results" id="top" aria-live="polite">
+    <div id="status" role="status"></div>
+    <article class="card example" id="card">
+      <div class="card-top"><h1 class="display" id="card-title">Example rating</h1><span id="card-meta">What you'll get</span></div>
+      <p class="sentence" id="sentence"></p>
+      <div class="cells" id="cells"></div>
+    </article>
+    <p class="note" id="note"></p>
+  </section>
 
-  <form id="form">
-    <label class="drop" id="drop">
-      <input type="file" id="file" accept=".mp4,.mov,.m4v,.webm">
-      <span id="filename"><strong>Choose a reel</strong> or drop it here</span>
-      <span class="muted" id="limits" style="display:block">MP4, MOV or WebM, up to 50 MB and 180 seconds</span>
-    </label>
-    <fieldset>
-      <legend>Method</legend>
-      <div class="methods">
-        <label><input type="radio" name="method" value="direct" checked>
-          <strong>Direct</strong><span class="muted">One model watches and listens to the reel</span></label>
-        <label><input type="radio" name="method" value="text">
-          <strong>Text</strong><span class="muted">The reel becomes a script, then gets scored</span></label>
+  <section class="stage">
+    <div class="stage-inner">
+      <div class="frame" id="frame" role="button" tabindex="0" aria-label="Choose a reel to check">
+        <div class="empty" id="empty"><b class="display">Drop a reel here</b><span id="limits">MP4, MOV or WebM · up to 50 MB and 180 seconds</span></div>
+        <video id="video" controls playsinline hidden></video>
       </div>
-    </fieldset>
-    <button id="submit" disabled>Check this reel</button>
-    <p class="muted">Your video goes to our server and to Google's Gemini AI. We don't keep a copy, but don't upload anything private.</p>
-  </form>
+      <p class="filename" id="filename"></p>
+      <div class="meter" id="meter" hidden><i></i></div>
+    </div>
+  </section>
 
-  <div id="status" role="status"></div>
-  <div id="progress" hidden></div>
-
-  <section id="results" hidden>
-    <h2 id="results-title" tabindex="-1">Summary</h2>
-    <p id="summary"></p>
-    <h2>Scores</h2>
-    <div id="scores"></div>
-    <h2>Timeline</h2>
-    <video id="video" controls playsinline></video>
-    <p id="no-evidence" hidden>No techniques were pointed out in this reel.</p>
+  <section class="results rest" id="timeline-section" hidden>
+    <h2 class="display">Where it happens</h2>
+    <p id="no-evidence" hidden>No moments were pointed out in this reel.</p>
     <div id="timeline">
-      <div class="legend muted">
+      <div class="legend">
         <span><i class="dot transcript"></i>Words</span>
         <span><i class="dot audio"></i>Sound</span>
         <span><i class="dot visual"></i>Visuals</span>
       </div>
-      <div id="rows"></div>
-      <div class="axis muted"><span>0:00</span><span id="axis-mid"></span><span id="axis-end"></span></div>
+      <div class="rows" id="rows"></div>
+      <div class="axis"><span>0:00</span><span id="axis-mid"></span><span id="axis-end"></span></div>
       <ul id="evidence"></ul>
     </div>
-    <p class="muted" id="foot"></p>
   </section>
-  <div id="tip" hidden></div>
 </main>
+
+<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it.</footer>
+<div id="tip" hidden></div>
 
 <script>
 const CATEGORIES = [
-  ["selective_edits", "Selective edits", "Cuts that remove or hide context"],
-  ["loaded_words", "Loaded words", "Charged labels or absolutes instead of evidence"],
-  ["emotional_cues", "Emotional cues", "Music, zooms and effects that push a feeling"],
-  ["exaggeration", "Exaggeration", "Making things sound bigger or smaller than they are"],
+  ["selective_edits", "Selective edits"],
+  ["loaded_words", "Loaded words"],
+  ["emotional_cues", "Emotional cues"],
+  ["exaggeration", "Exaggeration"],
 ];
 const CHANNELS = { transcript: "Words", audio: "Sound", visual: "Visuals" };
-const LEVELS = ["Not present", "Mild", "Clear", "Heavy"];
+const LEVELS = ["None", "Mild", "Clear", "Heavy"];
+const EXAMPLE = { selective_edits: 1, loaded_words: 3, emotional_cues: 2, exaggeration: 0 };
 const GIVE_UP_MS = 5 * 60 * 1000;
+const NOTE = "Drop in a reel to see which persuasion techniques it uses, and where.";
 const WAKING = "Can't reach the server. It may be waking up, so wait a minute and try again.";
 
 const $ = (id) => document.getElementById(id);
@@ -194,61 +262,110 @@ const el = (tag, className, text) => {
   return node;
 };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-
 const limits = { upload_mb: 50, video_seconds: 180 };
-let file = null, videoUrl = null, busy = false, duration = 0;
+let videoUrl = null, busy = false, duration = 0;
 
 // Wakes a sleeping server while the visitor picks a file, and fetches the real limits.
 fetch(`${BACKEND_URL}/health`).then((r) => r.json()).then((health) => {
   Object.assign(limits, health.limits);
-  $("limits").textContent =
-    `MP4, MOV or WebM, up to ${limits.upload_mb} MB and ${limits.video_seconds} seconds`;
+  $("limits").textContent = `MP4, MOV or WebM · up to ${limits.upload_mb} MB and ${limits.video_seconds} seconds`;
 }).catch(() => {});
+
+// "Uses heavy loaded words, clear emotional cues and mild selective edits. No exaggeration found."
+function describe(scores) {
+  const name = (id) => Object.fromEntries(CATEGORIES)[id].toLowerCase();
+  const list = (items, last) => items.length < 2 ? items.join("")
+    : `${items.slice(0, -1).join(", ")} ${last} ${items.at(-1)}`;
+  const used = CATEGORIES.map(([id]) => id).filter((id) => scores[id] > 0)
+    .sort((a, b) => scores[b] - scores[a]);
+  const unused = CATEGORIES.map(([id]) => id).filter((id) => !scores[id]);
+  if (!used.length) return [["No persuasion techniques found.", false]];
+  const parts = [["Uses ", false]];
+  used.forEach((id, i) => {
+    if (i) parts.push([i === used.length - 1 ? " and " : ", ", false]);
+    parts.push([`${LEVELS[scores[id]].toLowerCase()} ${name(id)}`, true]);
+  });
+  parts.push([".", false]);
+  if (unused.length) parts.push([` No ${list(unused.map(name), "or")} found.`, false]);
+  return parts;
+}
+
+function fillCard(scores, mode, meta) {
+  const card = $("card");
+  card.className = `card ${mode}`;
+  $("card-title").textContent = mode === "example" ? "Example rating" : "ReelCheck rating";
+  $("card-meta").textContent = meta;
+  if (mode === "waiting") {
+    $("sentence").textContent = "Watching and listening to your reel…";
+  } else {
+    $("sentence").replaceChildren(...describe(scores).map(([text, bold]) => bold ? el("b", "", text) : text));
+  }
+  $("cells").replaceChildren(...CATEGORIES.map(([id, label]) => {
+    const value = scores ? scores[id] : null;
+    const cell = el("div", `cell${value >= 2 ? " high" : ""}`);
+    cell.append(el("small", "", label), el("strong", "display", value ?? "–"),
+                el("em", "", value === null ? " " : LEVELS[value]));
+    return cell;
+  }));
+}
+fillCard(EXAMPLE, "example", "What you'll get");
+$("note").textContent = NOTE;
 
 function setStatus(text, isError = false) {
   $("status").textContent = text;
   $("status").classList.toggle("error", isError);
 }
 
-function choose(picked) {
-  if (!picked || busy) return;
-  file = null;
-  $("submit").disabled = true;
-  $("results").hidden = true;
-  $("filename").textContent = picked.name;
-  if (!/\.(mp4|mov|m4v|webm)$/i.test(picked.name)) {
+function choose(file) {
+  if (!file || busy) return;
+  $("filename").textContent = file.name;
+  if (!/\.(mp4|mov|m4v|webm)$/i.test(file.name)) {
     return setStatus("That file type isn't supported. Use an MP4, MOV or WebM video.", true);
   }
-  if (picked.size > limits.upload_mb * 1e6) {
+  if (file.size > limits.upload_mb * 1e6) {
     return setStatus(`That file is too big. The limit is ${limits.upload_mb} MB.`, true);
   }
   setStatus("");
-  file = picked;
-  $("submit").disabled = false;
   if (videoUrl) URL.revokeObjectURL(videoUrl);
   videoUrl = URL.createObjectURL(file);
-  $("video").hidden = false;
-  $("video").src = videoUrl;
+  const video = $("video");
+  video.hidden = false;
+  video.src = videoUrl;
+  $("empty").hidden = true;
+  $("frame").classList.add("has-video");
+  $("frame").removeAttribute("role");
+  $("frame").removeAttribute("tabindex");
+  // Check the length in the browser first, then send it off.
+  const go = () => {
+    if (video.duration > limits.video_seconds + 1) {
+      setStatus(`That video is too long. The limit is ${limits.video_seconds} seconds.`, true);
+    } else {
+      check(file);
+    }
+  };
+  video.addEventListener("loadedmetadata", go, { once: true });
+  video.addEventListener("error", () => { video.hidden = true; go(); }, { once: true });  // some phone formats only play on phones
 }
 
-$("file").addEventListener("change", (e) => choose(e.target.files[0]));
-$("drop").addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
-$("drop").addEventListener("dragleave", () => $("drop").classList.remove("over"));
-$("drop").addEventListener("drop", (e) => {
-  e.preventDefault();
-  $("drop").classList.remove("over");
-  choose(e.dataTransfer.files[0]);
-});
-$("video").addEventListener("error", () => { $("video").hidden = true; });  // some phone formats don't play here
-$("video").addEventListener("loadedmetadata", () => {
-  if (!busy && file && $("video").duration > limits.video_seconds + 1) {
-    file = null;
-    $("submit").disabled = true;
-    setStatus(`That video is too long. The limit is ${limits.video_seconds} seconds.`, true);
+$("file").addEventListener("change", (e) => { choose(e.target.files[0]); e.target.value = ""; });
+$("frame").addEventListener("click", () => { if (!$("frame").classList.contains("has-video")) $("file").click(); });
+$("frame").addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && !$("frame").classList.contains("has-video")) {
+    e.preventDefault();
+    $("file").click();
   }
+});
+// A reel can be dropped anywhere on the page.
+document.body.addEventListener("dragover", (e) => { e.preventDefault(); $("frame").classList.add("over"); });
+document.body.addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("frame").classList.remove("over"); });
+document.body.addEventListener("drop", (e) => {
+  e.preventDefault();
+  $("frame").classList.remove("over");
+  choose(e.dataTransfer.files[0]);
 });
 
 function errorMessage(status, detail) {
+  if (status === 501 && typeof detail === "string") return `${detail} Switch to Direct to check this reel.`;
   if (typeof detail === "string") return detail;  // our backend writes these for people
   if (status === 413) return "That file is too big.";
   if (status === 422) return "The server didn't understand that upload. Pick the file again.";
@@ -256,58 +373,62 @@ function errorMessage(status, detail) {
   return `Something went wrong (error ${status}). Try again.`;
 }
 
-$("form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!file || busy) return;
-  busy = true;
-  $("submit").disabled = $("file").disabled = true;
-  $("results").hidden = true;
-  $("progress").hidden = false;
-  setStatus("Checking your reel. This usually takes 10 to 60 seconds.");
+function setBusy(on) {
+  busy = on;
+  $("file").disabled = on;
+  $("pick").classList.toggle("busy", on);
+  $("meter").hidden = !on;
+  for (const input of document.querySelectorAll(".methods input")) input.disabled = on;
+}
+
+async function check(file) {
+  const method = document.querySelector(".methods :checked").value;
+  setBusy(true);
+  $("timeline-section").hidden = true;
+  $("note").hidden = true;
+  fillCard(null, "waiting", "Usually 10 to 60 seconds");
   const started = Date.now();
   const timer = setInterval(() => {
     const seconds = Math.round((Date.now() - started) / 1000);
-    $("submit").textContent = `Checking… ${seconds}s`;
-    if (seconds === 60) setStatus("Still working. Longer reels and busy times can take a few minutes.");
+    $("pick-text").textContent = `Checking… ${seconds}s`;
+    if (seconds === 60) $("card-meta").textContent = "Still working, can take a few minutes";
   }, 1000);
-  $("submit").textContent = "Checking…";
+  $("pick-text").textContent = "Checking…";
 
   const body = new FormData();
-  body.append("method", new FormData($("form")).get("method"));
+  body.append("method", method);
   body.append("file", file);
   try {
     const response = await fetch(`${BACKEND_URL}/analyze`, {
       method: "POST", body, signal: AbortSignal.timeout(GIVE_UP_MS),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.scores) setStatus(errorMessage(response.status, data.detail), true);
-    else { setStatus(""); show(data); }
+    if (!response.ok || !data.scores) fail(errorMessage(response.status, data.detail));
+    else show(data);
   } catch (error) {
-    setStatus(error.name === "TimeoutError" ? "This took too long, so we stopped. Try again." : WAKING, true);
+    fail(error.name === "TimeoutError" ? "This took too long, so we stopped. Try again." : WAKING);
   } finally {
     clearInterval(timer);
-    busy = false;
-    $("submit").textContent = "Check this reel";
-    $("submit").disabled = $("file").disabled = false;
-    $("progress").hidden = true;
+    setBusy(false);
+    $("pick-text").textContent = "Check another reel";
   }
-});
+}
+
+function fail(message) {
+  setStatus(message, true);
+  fillCard(EXAMPLE, "example", "What you'll get");
+  $("note").textContent = NOTE;
+  $("note").hidden = false;
+}
 
 function show(data) {
   duration = data.duration;
-  $("summary").textContent = data.summary || "The model didn't write a summary for this reel.";
+  setStatus("");
+  fillCard(data.scores, "landed", `${data.method === "text" ? "Text" : "Direct"} method · ${Math.round(data.seconds)} s`);
+  $("note").hidden = false;
+  $("note").textContent = data.summary || "";
 
-  $("scores").replaceChildren(...CATEGORIES.map(([id, name, hint]) => {
-    const value = data.scores[id];
-    const row = el("div", "score");
-    const bar = el("div", "bar");
-    const fill = el("i");
-    fill.style.width = `${(value / 3) * 100}%`;
-    bar.append(fill);
-    row.append(el("b", "", name), el("span", "", `${LEVELS[value]} (${value} of 3)`), bar, el("span", "muted", hint));
-    return row;
-  }));
-
+  $("timeline-section").hidden = false;
   $("timeline").hidden = !data.evidence.length;
   $("no-evidence").hidden = data.evidence.length > 0;
   $("rows").replaceChildren(...CATEGORIES.map(([id, name]) =>
@@ -326,12 +447,8 @@ function show(data) {
     item.append(button);
     return item;
   }));
-
-  $("foot").textContent = "These scores rate techniques, not whether the reel is true. AI makes mistakes, so check the evidence yourself. "
-    + `Scored by ${data.model} in ${Math.round(data.seconds)} seconds.`;
-  $("results").hidden = false;
   movePlayhead();
-  $("results-title").focus();
+  $("card").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 const when = (e) => Math.floor(e.end) > Math.floor(e.start) ? `${clock(e.start)}–${clock(e.end)}` : clock(e.start);
@@ -350,13 +467,13 @@ function timelineRow(name, items) {
     mark.setAttribute("aria-label", `${when(e)}, ${CHANNELS[e.channel]}: ${e.evidence}`);
     mark.style.left = `min(${(e.start / duration) * 100}%, 100% - 10px)`;
     mark.style.width = `${((e.end - e.start) / duration) * 100}%`;
-    mark.style.top = `${5 + track * 24}px`;
+    mark.style.top = `${11 + track * 24}px`;
     mark.addEventListener("click", () => seek(e.start));
     for (const type of ["mouseenter", "focus"]) mark.addEventListener(type, () => showTip(mark, e));
     for (const type of ["mouseleave", "blur"]) mark.addEventListener(type, () => { $("tip").hidden = true; });
     lane.append(mark);
   }
-  lane.style.height = `${6 + Math.max(1, tracks.length) * 24}px`;
+  lane.style.height = `${16 + Math.max(1, tracks.length) * 24}px`;
   lane.append(el("div", "playhead"));
   row.append(el("span", "", name), lane);
   return row;
@@ -367,25 +484,31 @@ function showTip(mark, e) {
   tip.textContent = `${when(e)} · ${CHANNELS[e.channel]}: ${e.evidence}`;
   tip.hidden = false;
   const box = mark.getBoundingClientRect();
-  const left = Math.min(box.left, innerWidth - tip.offsetWidth - 12);
-  tip.style.left = `${Math.max(12, left)}px`;
+  tip.style.left = `${Math.max(12, Math.min(box.left, innerWidth - tip.offsetWidth - 12))}px`;
   tip.style.top = `${box.top - tip.offsetHeight - 8}px`;
 }
 
 function seek(seconds) {
-  if ($("video").hidden) return;
-  $("video").currentTime = seconds;
-  $("video").scrollIntoView({ block: "nearest" });
+  $("tip").hidden = true;
+  const video = $("video");
+  if (video.hidden) return;
+  video.currentTime = seconds;
+  video.play().catch(() => {});
+  if (video.getBoundingClientRect().top < 0 || video.getBoundingClientRect().bottom > innerHeight) {
+    video.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
 }
 
 function movePlayhead() {
-  const at = duration ? Math.min(100, ($("video").currentTime / duration) * 100) : 0;
+  const video = $("video");
+  const at = duration ? Math.min(100, (video.currentTime / duration) * 100) : 0;
   for (const line of document.querySelectorAll(".playhead")) {
-    line.hidden = $("video").hidden;
+    line.hidden = video.hidden;
     line.style.left = `${at}%`;
   }
 }
 $("video").addEventListener("timeupdate", movePlayhead);
+addEventListener("scroll", () => { $("tip").hidden = true; }, { passive: true });
 $("video").addEventListener("seeking", movePlayhead);
 </script>
 </body>

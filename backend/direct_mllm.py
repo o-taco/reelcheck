@@ -2,12 +2,15 @@
 
     python direct_mllm.py reel.mp4                                 print JSON
     python direct_mllm.py reels/ --out results/direct [--runs N]   one JSON per reel and run
+    python direct_mllm.py reels/ --out results/direct_noaudio --no-audio   experiment: video only
 """
 import argparse
 import hashlib
 import json
 import os
 import random
+import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -60,9 +63,9 @@ def settings():
     }
 
 
-def config_id(model, fps):
-    """Short hash of model + fps + prompt. Used as the cache key."""
-    key = json.dumps([model, fps, SYSTEM_PROMPT, USER_PROMPT])
+def config_id(model, fps, audio=True):
+    """Short hash of model + fps + prompt (+ "no audio"). Used as the cache key."""
+    key = json.dumps([model, fps, SYSTEM_PROMPT, USER_PROMPT] + ([] if audio else ["no audio"]))
     return hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
@@ -99,13 +102,34 @@ def with_retry(call):
         time.sleep(wait)
 
 
-def analyze_direct(video, client=None):
-    """Score one reel. Raises BadVideo or ModelError."""
+def analyze_direct(video, client=None, audio=True):
+    """Score one reel. Raises BadVideo or ModelError.
+
+    audio=False is an experiment: the model gets the same prompt but a silent copy
+    of the video, which shows how much each score depends on the sound.
+    """
     path = Path(video)
     mime = MIME_TYPES.get(path.suffix.lower())
     if mime is None:
         raise BadVideo(f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
     duration = probe_duration(path)
+    if audio:
+        return _analyze(path, path, mime, duration, client, audio)
+    with tempfile.TemporaryDirectory() as folder:
+        return _analyze(path, _without_audio(path, Path(folder)), mime, duration, client, audio)
+
+
+def _without_audio(path, folder):
+    """A copy of the video with the sound track removed (the picture is not re-encoded)."""
+    silent = folder / f"silent{path.suffix.lower()}"
+    done = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-c", "copy",
+                           str(silent)], capture_output=True, timeout=120)
+    if done.returncode != 0:
+        raise BadVideo("Could not remove the sound from this video.")
+    return silent
+
+
+def _analyze(original, path, mime, duration, client, audio):
     cfg = settings()
     client = client or make_client()
     started = time.monotonic()
@@ -146,12 +170,13 @@ def analyze_direct(video, client=None):
             _delete(client, uploaded)
 
     return {
-        "reel": path.stem,
-        "method": "direct",
+        "reel": original.stem,
+        "method": "direct" if audio else "direct_noaudio",
         **result,
         "model": cfg["model"],
         "fps": cfg["fps"],
-        "config_id": config_id(cfg["model"], cfg["fps"]),
+        "audio": audio,
+        "config_id": config_id(cfg["model"], cfg["fps"], audio),
         "duration": round(duration, 2),
         "seconds": round(time.monotonic() - started, 2),
         "tokens": tokens,
@@ -203,7 +228,7 @@ def _log(message):
 # ---------------------------------------------------------------- command line
 
 
-def run_folder(source, out, runs=1, client=None):
+def run_folder(source, out, runs=1, client=None, audio=True):
     """Analyze every reel. Returns (done, cached, failed, total tokens)."""
     source, out = Path(source), Path(out)
     reels = [source] if source.is_file() else sorted(
@@ -213,9 +238,10 @@ def run_folder(source, out, runs=1, client=None):
     if clashes:
         raise ValueError(f"Two reels share a name, rename one: {', '.join(clashes)}")
     cfg = settings()
-    wanted = config_id(cfg["model"], cfg["fps"])
+    wanted = config_id(cfg["model"], cfg["fps"], audio)
     out.mkdir(parents=True, exist_ok=True)
-    print(f"{len(reels)} reels, {runs} run(s), {cfg['model']} at {cfg['fps']:g} fps, config {wanted}")
+    sound = "" if audio else ", NO AUDIO"
+    print(f"{len(reels)} reels, {runs} run(s), {cfg['model']} at {cfg['fps']:g} fps{sound}, config {wanted}")
 
     done = cached = failed = total = 0
     for reel in reels:
@@ -228,7 +254,7 @@ def run_folder(source, out, runs=1, client=None):
                 continue
             try:
                 client = client or make_client()
-                result = analyze_direct(reel, client)
+                result = analyze_direct(reel, client, audio)
                 _save(target, {**result, "run": run})
             except Exception as error:  # one bad reel must not stop the batch
                 failed += 1
@@ -274,6 +300,8 @@ def main(argv=None):
     parser.add_argument("source", type=Path, help="a reel, or a folder of reels")
     parser.add_argument("--out", type=Path, help="folder for result files (required for a folder)")
     parser.add_argument("--runs", type=_positive, default=1, help="repeat each reel N times")
+    parser.add_argument("--no-audio", dest="audio", action="store_false",
+                        help="experiment: send the video without its sound")
     args = parser.parse_args(argv)
     if not args.source.exists():
         parser.error(f"{args.source} does not exist")
@@ -281,9 +309,9 @@ def main(argv=None):
         parser.error("--out is needed for a folder or for --runs")
     try:
         if args.out is None:
-            print(json.dumps(analyze_direct(args.source), indent=2, ensure_ascii=False))
+            print(json.dumps(analyze_direct(args.source, audio=args.audio), indent=2, ensure_ascii=False))
             return 0
-        failed = run_folder(args.source, args.out, args.runs)[2]
+        failed = run_folder(args.source, args.out, args.runs, audio=args.audio)[2]
         return 1 if failed else 0
     except (ValueError, RuntimeError) as error:  # includes BadVideo and ModelError
         _log(f"Error: {error}")

@@ -16,7 +16,10 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - `backend/video.py`: ffprobe helper and allowed file types.
 - `backend/app.py`: FastAPI. Runs on Render's free plan (Docker, root directory `backend`), holds the API key.
 - `backend/compare.py`: kappa, F1, MAE. No sklearn, on purpose.
-- `docs/index.html`: the whole website. One file, no build step, served by GitHub Pages.
+- `backend/check_evidence.py`: experiment. Do claimed cuts match real cuts found by ffmpeg, beyond chance?
+- `direct_mllm.py --no-audio`: experiment. Same prompt, silent video; its own `config_id` and results folder.
+- `docs/index.html`: the whole website. One file, no build step, served by GitHub Pages. Its look (the
+  "ratings card" direction) is recorded in `.impeccable/surfaces/` and `DESIGN.md`.
 - `labels/`: human label CSVs. `results/` and `reels/` are gitignored.
 
 ## Commands (PowerShell, from `backend/`, with the venv on)
