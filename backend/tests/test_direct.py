@@ -1,5 +1,6 @@
 import json
 import shutil
+import threading
 
 import httpx
 import pytest
@@ -134,11 +135,58 @@ def test_cli_prints_json(reel, monkeypatch, capsys):
 
 
 def test_busy_model_switches_to_the_fallback(reel):
-    client = FakeGemini(api_error(503), api_error(503), json.dumps(GOOD_ANSWER))
+    client = FakeGemini(api_error(503), json.dumps(GOOD_ANSWER))
     result = analyze_direct(reel, client, fallback="backup")
-    assert [r["model"] for r in client.requests] == ["gemini-3.8-flash"] * 2 + ["backup"]
+    assert [r["model"] for r in client.requests] == ["gemini-3.8-flash", "backup"]
     assert result["model"] == "backup"
     assert result["config_id"] == direct_mllm.config_id("backup", 4.0)
+
+
+def slow_client(slow_model):
+    """A client where one model hangs until the test releases it."""
+    client, release = FakeGemini(), threading.Event()
+    answer = client.models.generate_content
+
+    def generate(**request):
+        if request["model"] == slow_model:
+            release.wait(10)
+        return answer(**request)
+
+    client.models.generate_content = generate
+    return client, release
+
+
+def test_slow_model_loses_the_race(reel, monkeypatch):
+    monkeypatch.setattr(direct_mllm, "HEDGE_SECONDS", 0.05)
+    client, release = slow_client("gemini-3.8-flash")
+    result = analyze_direct(reel, client, fallback="backup")
+    release.set()
+    assert result["model"] == "backup"
+
+
+def test_main_model_can_still_win_the_race(reel, monkeypatch):
+    monkeypatch.setattr(direct_mllm, "HEDGE_SECONDS", 0.05)
+    client, release = slow_client("backup")
+    answer = client.models.generate_content
+    asked_backup = threading.Event()
+
+    def generate(**request):
+        if request["model"] == "backup":
+            asked_backup.set()
+        else:
+            assert asked_backup.wait(10)  # the main model answers only after the race has started
+        return answer(**request)
+
+    client.models.generate_content = generate
+    result = analyze_direct(reel, client, fallback="backup")
+    release.set()
+    assert result["model"] == "gemini-3.8-flash"
+
+
+def test_fast_main_model_never_wakes_the_backup(reel):
+    client = FakeGemini()
+    assert analyze_direct(reel, client, fallback="backup")["model"] == "gemini-3.8-flash"
+    assert len(client.requests) == 1
 
 
 def test_fallback_is_not_used_for_bad_requests(reel):

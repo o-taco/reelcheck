@@ -8,10 +8,12 @@ import argparse
 import hashlib
 import json
 import os
+import queue
 import random
 import subprocess
 import tempfile
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -40,7 +42,7 @@ USER_PROMPT = "This reel is {duration:.1f} seconds long. Score it."
 TEMPERATURE = 0
 
 MAX_ATTEMPTS = 4
-ATTEMPTS_BEFORE_FALLBACK = 2  # don't keep a visitor waiting when there is a backup model
+HEDGE_SECONDS = 15  # with a backup model: how long the main one gets before the race starts
 BACKOFF_SECONDS = 2
 REQUEST_TIMEOUT_SECONDS = 120
 FILE_POLL_SECONDS = 2
@@ -120,7 +122,7 @@ def analyze_direct(video, client=None, audio=True, fallback=None):
     audio=False is an experiment: the model gets the same prompt but a silent copy
     of the video, which shows how much each score depends on the sound.
 
-    fallback is a second model to use when the main one is too busy. Only the website
+    fallback is a second model to race when the main one is slow or busy. Only the website
     sets it: research runs must all use the same model, or the comparison is unfair.
     """
     path = Path(video)
@@ -168,7 +170,7 @@ def _analyze(original, path, mime, duration, client, audio, fallback):
         ])
         thinking = types.ThinkingConfig(thinking_level=cfg["thinking"].upper()) if cfg["thinking"] else None
 
-        def ask():
+        def ask(model):
             return client.models.generate_content(
                 model=model,
                 contents=contents,
@@ -183,15 +185,9 @@ def _analyze(original, path, mime, duration, client, audio, fallback):
         for _ in range(2):  # ask once more if the answer is unusable
             asked = time.monotonic()
             if fallback and model != fallback:
-                try:
-                    response = with_retry(ask, ATTEMPTS_BEFORE_FALLBACK)
-                except ModelBusy:
-                    _log(f"{model} is too busy, switching to {fallback}")
-                    steps.append((f"waiting for {model}", time.monotonic() - asked))
-                    model, asked = fallback, time.monotonic()
-                    response = with_retry(ask)
+                model, response = _race(ask, model, fallback)
             else:
-                response = with_retry(ask)
+                response = with_retry(lambda: ask(model))
             steps.append((model, time.monotonic() - asked))
             _add_tokens(tokens, response.usage_metadata)
             raw = response.text or ""  # None when the model blocks the video
@@ -224,6 +220,43 @@ def _analyze(original, path, mime, duration, client, audio, fallback):
         "tokens": tokens,
         "raw_output": raw,
     }
+
+
+def _race(ask, main, backup):
+    """Ask main. If it is slow or busy, ask backup too, and use whichever answers first.
+
+    An overloaded Gemini can hold a request for a minute before refusing it, so waiting
+    for the refusal is too slow. This is called a hedged request. Returns (model, response).
+    """
+    answers = queue.Queue()
+
+    def run(model, attempts):
+        try:
+            answers.put((model, with_retry(lambda: ask(model), attempts), None))
+        except Exception as error:  # hand it to the waiting thread instead of losing it
+            answers.put((model, None, error))
+
+    def start(model, attempts):
+        threading.Thread(target=run, args=(model, attempts), daemon=True).start()
+
+    start(main, 1)
+    waiting_for = 1
+    try:
+        model, response, error = answers.get(timeout=HEDGE_SECONDS)
+        if error is None:
+            return model, response
+        if not isinstance(error, ModelBusy):
+            raise error  # a real mistake: the backup would fail the same way
+        waiting_for = 0
+    except queue.Empty:
+        pass
+    _log(f"{main} is slow or busy, asking {backup} too")
+    start(backup, 2)
+    for _ in range(waiting_for + 1):
+        model, response, error = answers.get()
+        if error is None:
+            return model, response
+    raise error
 
 
 def _upload(client, path, mime):
