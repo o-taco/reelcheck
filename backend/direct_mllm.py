@@ -55,17 +55,24 @@ def settings():
     fps = float(os.getenv("DIRECT_FPS") or 4)
     if not 0 < fps <= 24:
         raise ValueError("DIRECT_FPS must be above 0 and at most 24")
+    # How much the model thinks before answering. Empty = the model's default (medium).
+    # "low" is much faster but may score worse, so keep research runs on one setting.
+    thinking = (os.getenv("DIRECT_THINKING") or "").strip().lower() or None
+    if thinking not in (None, "low", "medium", "high"):
+        raise ValueError("DIRECT_THINKING must be low, medium or high")
     return {
         "model": os.getenv("DIRECT_MODEL") or "gemini-3.8-flash",
         "fps": fps,
+        "thinking": thinking,
         # Google's limit is 20 MB per request AFTER base64, which adds a third.
         "inline_max_bytes": float(os.getenv("DIRECT_INLINE_MAX_MB") or 14) * 1_000_000,
     }
 
 
-def config_id(model, fps, audio=True):
-    """Short hash of model + fps + prompt (+ "no audio"). Used as the cache key."""
-    key = json.dumps([model, fps, SYSTEM_PROMPT, USER_PROMPT] + ([] if audio else ["no audio"]))
+def config_id(model, fps, audio=True, thinking=None):
+    """Short hash of model + fps + prompt (+ "no audio", + thinking level). Used as the cache key."""
+    extra = ([] if audio else ["no audio"]) + ([f"thinking {thinking}"] if thinking else [])
+    key = json.dumps([model, fps, SYSTEM_PROMPT, USER_PROMPT] + extra)
     return hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
@@ -135,11 +142,13 @@ def _analyze(original, path, mime, duration, client, audio):
     started = time.monotonic()
 
     uploaded = None
+    steps = []  # (step, seconds), written to the server log so slow steps are easy to spot
     if path.stat().st_size <= cfg["inline_max_bytes"]:
         source = {"inline_data": types.Blob(data=path.read_bytes(), mime_type=mime)}
     else:
         uploaded = _upload(client, path, mime)
         source = {"file_data": types.FileData(file_uri=uploaded.uri, mime_type=mime)}
+        steps.append(("upload to Google", time.monotonic() - started))
 
     tokens = {"input": 0, "output": 0, "thinking": 0, "total": 0}
     try:
@@ -147,7 +156,9 @@ def _analyze(original, path, mime, duration, client, audio):
             types.Part(**source, video_metadata=types.VideoMetadata(fps=cfg["fps"])),
             types.Part(text=USER_PROMPT.format(duration=duration)),
         ])
+        thinking = types.ThinkingConfig(thinking_level=cfg["thinking"].upper()) if cfg["thinking"] else None
         for _ in range(2):  # ask once more if the answer is unusable
+            asked = time.monotonic()
             response = with_retry(lambda: client.models.generate_content(
                 model=cfg["model"],
                 contents=contents,
@@ -155,8 +166,10 @@ def _analyze(original, path, mime, duration, client, audio):
                     system_instruction=SYSTEM_PROMPT,
                     temperature=TEMPERATURE,
                     response_mime_type="application/json",
+                    thinking_config=thinking,
                 ),
             ))
+            steps.append(("model", time.monotonic() - asked))
             _add_tokens(tokens, response.usage_metadata)
             raw = response.text or ""  # None when the model blocks the video
             result = validate_result(raw, duration)
@@ -169,16 +182,22 @@ def _analyze(original, path, mime, duration, client, audio):
         if uploaded is not None:
             _delete(client, uploaded)
 
+    seconds = time.monotonic() - started
+    _log(f"{original.name}: {seconds:.0f}s total, "
+         + ", ".join(f"{step} {took:.0f}s" for step, took in steps)
+         + f"; {path.stat().st_size / 1e6:.1f} MB, {tokens['input']:,} tokens in, "
+         + f"{tokens['thinking']:,} thinking, {tokens['output']:,} out")
     return {
         "reel": original.stem,
         "method": "direct" if audio else "direct_noaudio",
         **result,
         "model": cfg["model"],
         "fps": cfg["fps"],
+        "thinking": cfg["thinking"] or "default",
         "audio": audio,
-        "config_id": config_id(cfg["model"], cfg["fps"], audio),
+        "config_id": config_id(cfg["model"], cfg["fps"], audio, cfg["thinking"]),
         "duration": round(duration, 2),
-        "seconds": round(time.monotonic() - started, 2),
+        "seconds": round(seconds, 2),
         "tokens": tokens,
         "raw_output": raw,
     }
@@ -238,7 +257,7 @@ def run_folder(source, out, runs=1, client=None, audio=True):
     if clashes:
         raise ValueError(f"Two reels share a name, rename one: {', '.join(clashes)}")
     cfg = settings()
-    wanted = config_id(cfg["model"], cfg["fps"], audio)
+    wanted = config_id(cfg["model"], cfg["fps"], audio, cfg["thinking"])
     out.mkdir(parents=True, exist_ok=True)
     sound = "" if audio else ", NO AUDIO"
     print(f"{len(reels)} reels, {runs} run(s), {cfg['model']} at {cfg['fps']:g} fps{sound}, config {wanted}")

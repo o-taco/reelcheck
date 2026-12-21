@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-for name in ("DIRECT_MODEL", "DIRECT_FPS", "DIRECT_INLINE_MAX_MB",
+for name in ("DIRECT_MODEL", "DIRECT_FPS", "DIRECT_INLINE_MAX_MB", "DIRECT_THINKING",
              "MAX_UPLOAD_MB", "MAX_VIDEO_SECONDS", "REELS_PER_IP_PER_DAY"):
     os.environ[name] = ""  # empty = use the default, and a local .env can't override it
 os.environ["GEMINI_API_KEY"] = "fake-key"

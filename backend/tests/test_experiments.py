@@ -64,3 +64,21 @@ def test_check_report(cut_reel, tmp_path, capsys):
     assert check_evidence.main([str(results), str(cut_reel.parent)]) == 0
     out = capsys.readouterr().out
     assert "1 of 2 claimed cuts (50%) match a real cut" in out
+
+
+def test_thinking_level(reel, monkeypatch, capsys):
+    client = FakeGemini()
+    analyze_direct(reel, client)
+    assert client.requests[0]["config"].thinking_config is None  # default: leave it to the model
+    monkeypatch.setenv("DIRECT_THINKING", "Low")
+    result = analyze_direct(reel, client)
+    assert client.requests[1]["config"].thinking_config.thinking_level == "LOW"
+    assert result["thinking"] == "low"
+    assert result["config_id"] == config_id("gemini-3.8-flash", 4.0, thinking="low") != config_id("gemini-3.8-flash", 4.0)
+    assert "model 0s" in capsys.readouterr().err  # the timing line for the server log
+
+
+def test_bad_thinking_level(reel, monkeypatch):
+    monkeypatch.setenv("DIRECT_THINKING", "minimal")  # Gemini 3.8 Flash refuses this one
+    with pytest.raises(ValueError):
+        analyze_direct(reel, FakeGemini())
