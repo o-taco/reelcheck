@@ -13,3 +13,6 @@ results/
 .venv/
 __pycache__/
 .pytest_cache/
+
+# downloaded AI models for the LOCAL method
+models/

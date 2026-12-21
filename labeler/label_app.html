@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Persuasion labeler</title>
+<style>
+  :root { --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e7e9ee; --dim:#8a91a0;
+          --c0:#e4572e; --c1:#f3a712; --c2:#29b6f6; --c3:#a5d64c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  input, select, button, textarea { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  button { cursor:pointer; } button:hover { border-color:#4a5263; }
+  .wrap { display:grid; grid-template-columns: 240px 1fr; height: calc(100vh - 54px); }
+  #list { border-right:1px solid var(--line); overflow:auto; }
+  #list div { padding:7px 12px; cursor:pointer; border-bottom:1px solid #1d2129; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #list div.on { background:#232836; } #list div.done::before { content:"✓ "; color:var(--c3); }
+  main { padding:14px 18px; overflow:auto; }
+  .stage { display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; }
+  video { height: 62vh; max-width: 100%; background:#000; border-radius:8px; }
+  .side { flex:1; min-width:280px; }
+  .btns { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:10px 0 14px; }
+  .lb { user-select:none; touch-action:none; padding:18px 10px; border-radius:10px; border:2px solid; font-weight:600; text-align:center; background:transparent; }
+  .lb small { display:block; font-weight:400; color:var(--dim); margin-top:3px; }
+  .lb.held { color:#000 !important; }
+  .scores { display:grid; grid-template-columns:1fr auto; gap:6px 10px; align-items:center; margin:12px 0; }
+  .scores .t { font-weight:600; } .scores .t small { display:block; font-weight:400; color:var(--dim); }
+  #seek { width:100%; margin:4px 0 0; padding:0; accent-color:#8a91a0; }
+  .speed button.on { background:#2f3644; border-color:#8a91a0; }
+  canvas { width:100%; height:130px; background:var(--panel); border-radius:8px; display:block; cursor:pointer; }
+  .row { display:flex; gap:8px; align-items:center; margin:8px 0; flex-wrap:wrap; }
+  .dim { color:var(--dim); } .big { font-size:22px; font-variant-numeric:tabular-nums; }
+  textarea { width:100%; height:48px; }
+  #timer { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; flex-direction:column; gap:14px; }
+  #timer .n { font-size:96px; font-variant-numeric:tabular-nums; }
+  kbd { border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 5px; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Persuasion labeler</h1>
+  <label>Annotator <input id="who" placeholder="your name" size="10"></label>
+  <label>Clips folder <input id="files" type="file" accept="video/*" multiple webkitdirectory></label>
+  <label>Label window
+    <select id="win"><option value="0">whole clip</option><option value="30">first 30 s</option><option value="60">first 60 s</option></select>
+  </label>
+  <button id="exp">Export CSVs</button>
+  <button id="bak">Backup JSON</button>
+  <label class="dim">Restore <input id="imp" type="file" accept=".json"></label>
+  <button id="openTimer" title="Metronome for scrolling a feed by hand at a fixed rate">Scroll timer</button>
+</header>
+<div class="wrap">
+  <div id="list"><div class="dim" style="cursor:default">Pick your clips folder to start.</div></div>
+  <main>
+    <div class="stage">
+      <video id="vid" playsinline></video>
+      <div class="side">
+        <div class="row"><span class="big" id="clock">0.0 s</span><span class="dim" id="name"></span></div>
+        <div class="row">
+          <button id="play">▶ Play / pause <kbd>space</kbd></button>
+          <button id="restart">⟲ Restart</button>
+          <button id="undo">Undo last span</button>
+          <button id="clear">Clear clip</button>
+        </div>
+        <input id="seek" type="range" min="0" max="30" step="0.1" value="0" aria-label="Position in the clip">
+        <div class="row">
+          <button id="back">⏪ 5 s <kbd>←</kbd></button>
+          <button id="fwd">5 s ⏩ <kbd>→</kbd></button>
+          <span class="speed" id="speeds"><span class="dim">Speed</span>
+            <button data-rate="0.5">0.5×</button> <button data-rate="1" class="on">1×</button> <button data-rate="2">2×</button></span>
+        </div>
+        <div class="dim">Hold a button (or its key) for as long as the technique is happening. Several at once is fine.</div>
+        <div class="btns" id="btns"></div>
+        <canvas id="tl" width="1200" height="130" title="Click a span to delete it"></canvas>
+        <div class="dim">Then score the whole clip. When unsure between two scores, pick the lower one.</div>
+        <div class="scores" id="scores"></div>
+        <div class="row">
+          <label>Clip type <select id="ctype">
+            <option value="">choose…</option><option>talking_head</option><option>voiceover</option>
+            <option>edit_compilation</option><option>trending_sound</option></select></label>
+          <label><input type="checkbox" id="speech"> has speech</label>
+          <label><input type="checkbox" id="other"> other technique</label>
+        </div>
+        <textarea id="note" placeholder="Note for 'other' (what technique, when)"></textarea>
+        <div class="row"><button id="done">✓ Mark done &amp; next <kbd>enter</kbd></button><span class="dim" id="status"></span></div>
+      </div>
+    </div>
+  </main>
+</div>
+<div id="timer">
+  <div class="dim">Scroll to the next video on each beep. Don't skip or rewatch.</div>
+  <div class="n" id="tN">0</div>
+  <div class="row">
+    <label>Every <input id="tEvery" type="number" value="5" min="1" style="width:60px"> s</label>
+    <label>Stop after <input id="tMax" type="number" value="100" min="1" style="width:70px"> videos</label>
+    <button id="tGo">Start</button><button id="tClose">Close</button>
+  </div>
+</div>
+<script>
+// Ids and wording follow backend/rubric.py, so both models and people use the same rules.
+// [id, name, what counts, what does not, key]
+const LABELS = [
+  ["selective_edits", "Selective edits", "cuts that remove or hide context", "trimming silence or filler", "1"],
+  ["loaded_words",    "Loaded words",    "charged labels or absolutes used instead of evidence", "words being quoted or criticized", "2"],
+  ["emotional_cues",  "Emotional cues",  "dramatic music, slow-mo, zooms, rapid cuts, sound effects", "neutral background music", "3"],
+  ["exaggeration",    "Exaggeration",    "inflating or downplaying events", "obvious jokes", "4"],
+];
+const SCORES = ["not present", "mild or brief", "clear or deliberate", "heavy, drives the reel"];
+// Names used by the first version of this page, so old work still opens.
+const OLD_IDS = { selective_editing: "selective_edits", loaded_language: "loaded_words", emotional_framing: "emotional_cues" };
+const COLORS = ["--c0","--c1","--c2","--c3"].map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+const $ = id => document.getElementById(id);
+const vid = $("vid"), tl = $("tl"), ctx = tl.getContext("2d");
+const STORE = "persuasion-labeler-v1";
+// Work from the first version: rename the labels, and reopen clips that have no 0-3 scores yet.
+function upgrade(all) {
+  for (const clips of Object.values(all)) for (const r of Object.values(clips)) {
+    r.spans.forEach(s => { s.label = OLD_IDS[s.label] || s.label; });
+    if (!r.meta.scores) { r.meta.scores = {}; r.meta.done = false; }
+  }
+  return all;
+}
+let db = upgrade(JSON.parse(localStorage.getItem(STORE) || "{}"));     // db[annotator][clip_id] = {spans:[], meta:{}}
+let files = [], cur = -1, open = {};                         // open[label] = start time of a held button
+$("who").value = localStorage.getItem(STORE + "-who") || "";
+$("win").value = localStorage.getItem(STORE + "-win") || "0";
+
+const who = () => $("who").value.trim().toLowerCase().replace(/\s+/g, "_");
+const clipId = f => f.name.replace(/\.[^.]+$/, "");
+const rec = () => {
+  if (cur < 0 || !who()) return null;
+  const a = (db[who()] ||= {});
+  return (a[clipId(files[cur])] ||= { spans: [], meta: { scores: {}, clip_type: "", has_speech: false, other: false, note: "", done: false } });
+};
+const save = () => { localStorage.setItem(STORE, JSON.stringify(db)); $("status").textContent = "saved " + new Date().toLocaleTimeString(); };
+const windowEnd = () => { const w = +$("win").value; return w > 0 && vid.duration ? Math.min(w, vid.duration) : (vid.duration || 0); };
+
+// ---- buttons
+LABELS.forEach(([key, name, hint, not, k], i) => {
+  const b = document.createElement("button");
+  b.className = "lb"; b.style.borderColor = COLORS[i]; b.style.color = COLORS[i]; b.dataset.i = i;
+  b.innerHTML = `${name} <kbd>${k}</kbd><small>${hint}</small>`;
+  b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(i); });
+  b.addEventListener("pointerup", () => release(i));
+  b.addEventListener("pointercancel", () => release(i));
+  $("btns").appendChild(b);
+});
+
+// ---- 0-3 scores
+LABELS.forEach(([key, name, hint, not], i) => {
+  const t = document.createElement("label");
+  t.className = "t"; t.htmlFor = "score-" + key; t.style.color = COLORS[i];
+  t.innerHTML = `${name}<small>Not: ${not}</small>`;
+  const sel = document.createElement("select");
+  sel.id = "score-" + key;
+  sel.innerHTML = `<option value="">score…</option>` + SCORES.map((d, n) => `<option value="${n}">${n}: ${d}</option>`).join("");
+  $("scores").append(t, sel);
+});
+
+const btn = i => $("btns").children[i];
+
+function press(i) {
+  if (!rec()) { alert("Enter your name and pick a clip first."); return; }
+  if (open[i] !== undefined) return;
+  if (vid.paused) vid.play();
+  open[i] = vid.currentTime; btn(i).classList.add("held"); btn(i).style.background = COLORS[i];
+}
+function release(i, at) {
+  if (open[i] === undefined) return;
+  const r = rec(), end = Math.min(at ?? vid.currentTime, windowEnd()), start = open[i];
+  delete open[i]; btn(i).classList.remove("held"); btn(i).style.background = "transparent";
+  if (r && end - start >= 0.15) {                    // ignore accidental taps
+    r.spans.push({ label: LABELS[i][0], start: +start.toFixed(2), end: +end.toFixed(2) });
+    save();
+  }
+  draw();
+}
+const releaseAll = at => Object.keys(open).forEach(i => release(+i, at));
+
+// ---- keyboard
+const KEYMAP = { "1": 0, "2": 1, "3": 2, "4": 3 };
+document.addEventListener("keydown", e => {
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+  if (e.key in KEYMAP) { e.preventDefault(); if (!e.repeat) press(KEYMAP[e.key]); }
+  else if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+  else if (e.key === "Enter") { e.preventDefault(); markDone(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); seekTo(vid.currentTime - 5); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); seekTo(vid.currentTime + 5); }
+});
+document.addEventListener("keyup", e => { if (e.key in KEYMAP) release(KEYMAP[e.key]); });
+window.addEventListener("blur", () => releaseAll());
+
+// ---- video
+function togglePlay() { if (vid.paused) { if (vid.currentTime >= windowEnd() - 0.05) vid.currentTime = 0; vid.play(); } else vid.pause(); }
+vid.addEventListener("pause", () => releaseAll());
+// Spans use the video's own clock (currentTime), so they stay right at any speed and after skipping.
+let rate = 1;
+vid.addEventListener("loadedmetadata", () => { vid.playbackRate = rate; });  // keep the speed for the next clip
+document.querySelectorAll("#speeds button").forEach(b => b.onclick = () => {
+  rate = +b.dataset.rate; vid.playbackRate = rate;
+  document.querySelectorAll("#speeds button").forEach(o => o.classList.toggle("on", o === b));
+  b.blur();
+});
+function seekTo(t) {
+  releaseAll();                                      // a held button ends where you were, not where you land
+  vid.currentTime = Math.max(0, Math.min(t, Math.max(0, windowEnd() - 0.05)));
+  draw();
+}
+$("seek").addEventListener("input", e => seekTo(+e.target.value));
+$("seek").addEventListener("change", e => e.target.blur());   // so keys 1-4 mark spans again
+$("back").onclick = e => { seekTo(vid.currentTime - 5); e.currentTarget.blur(); };
+$("fwd").onclick = e => { seekTo(vid.currentTime + 5); e.currentTarget.blur(); };
+vid.addEventListener("timeupdate", () => {
+  if (vid.currentTime >= windowEnd() && !vid.paused) { releaseAll(windowEnd()); vid.pause(); }
+});
+vid.addEventListener("loadedmetadata", draw);
+$("play").onclick = togglePlay;
+$("restart").onclick = () => { releaseAll(); vid.currentTime = 0; draw(); };
+$("undo").onclick = () => { const r = rec(); if (r && r.spans.length) { r.spans.pop(); save(); draw(); } };
+$("clear").onclick = () => { const r = rec(); if (r && confirm("Delete all spans for this clip?")) { r.spans = []; save(); draw(); } };
+
+function loop() {
+  $("clock").textContent = vid.currentTime.toFixed(1) + " s";
+  const seek = $("seek");
+  seek.max = windowEnd() || 30;
+  if (document.activeElement !== seek) seek.value = vid.currentTime;
+  draw(); requestAnimationFrame(loop);
+}
+
+// ---- timeline
+function draw() {
+  const W = tl.width, H = tl.height, r = rec(), T = windowEnd() || 30, lane = (H - 20) / 4;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#8a91a0"; ctx.font = "18px system-ui";
+  for (let s = 0; s <= T; s += 5) { const x = s / T * W; ctx.fillRect(x, H - 20, 1, 6); ctx.fillText(s + "s", Math.min(x + 3, W - 40), H - 3); }
+  const spans = r ? r.spans.slice() : [];
+  for (const i in open) spans.push({ label: LABELS[i][0], start: open[i], end: vid.currentTime, live: true });
+  spans.forEach(sp => {
+    const i = LABELS.findIndex(l => l[0] === sp.label);
+    ctx.fillStyle = COLORS[i]; ctx.globalAlpha = sp.live ? 0.6 : 0.9;
+    ctx.fillRect(sp.start / T * W, i * lane + 3, Math.max(2, (sp.end - sp.start) / T * W), lane - 6);
+  });
+  ctx.globalAlpha = 1; ctx.fillStyle = "#fff"; ctx.fillRect(vid.currentTime / T * W, 0, 2, H - 20);
+}
+tl.addEventListener("click", e => {
+  const r = rec(); if (!r) return;
+  const b = tl.getBoundingClientRect(), T = windowEnd() || 30;
+  const t = (e.clientX - b.left) / b.width * T, i = Math.floor((e.clientY - b.top) / b.height * tl.height / ((tl.height - 20) / 4));
+  const k = r.spans.findIndex(s => s.label === LABELS[i]?.[0] && s.start <= t && t <= s.end);
+  if (k >= 0 && confirm(`Delete ${LABELS[i][1]} span ${r.spans[k].start}–${r.spans[k].end}s?`)) { r.spans.splice(k, 1); save(); draw(); }
+});
+
+// ---- clip list + metadata
+$("files").onchange = e => {
+  files = [...e.target.files].filter(f => /\.(mp4|mov|webm|m4v)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+  renderList(); if (files.length) openClip(firstUndone());
+};
+const firstUndone = () => { const a = db[who()] || {}; const k = files.findIndex(f => !a[clipId(f)]?.meta.done); return k < 0 ? 0 : k; };
+function renderList() {
+  const a = db[who()] || {};
+  $("list").innerHTML = "";
+  files.forEach((f, k) => {
+    const d = document.createElement("div"); d.textContent = clipId(f);
+    if (a[clipId(f)]?.meta.done) d.classList.add("done"); if (k === cur) d.classList.add("on");
+    d.onclick = () => openClip(k); $("list").appendChild(d);
+  });
+}
+function openClip(k) {
+  releaseAll(); cur = k; const f = files[k];
+  if (vid.src) URL.revokeObjectURL(vid.src);
+  vid.src = URL.createObjectURL(f); $("name").textContent = clipId(f);
+  const m = rec()?.meta || { scores: {}, clip_type: "", has_speech: false, other: false, note: "" };
+  LABELS.forEach(([key]) => { $("score-" + key).value = m.scores[key] ?? ""; });
+  $("ctype").value = m.clip_type; $("speech").checked = m.has_speech; $("other").checked = m.other; $("note").value = m.note;
+  renderList();
+}
+const allScored = r => LABELS.every(([key]) => /^[0-3]$/.test(r.meta.scores[key] ?? ""));
+const syncMeta = () => { const r = rec(); if (!r) return;
+  LABELS.forEach(([key]) => { r.meta.scores[key] = $("score-" + key).value; });
+  if (!allScored(r)) r.meta.done = false;
+  Object.assign(r.meta, { clip_type: $("ctype").value, has_speech: $("speech").checked, other: $("other").checked, note: $("note").value });
+  save(); };
+["ctype", "speech", "other", "note", ...LABELS.map(l => "score-" + l[0])].forEach(id => $(id).addEventListener("change", () => {
+  syncMeta(); renderList();
+  $(id).blur();                                      // so keys 1-4 mark spans again instead of changing a menu
+}));
+$("note").addEventListener("input", syncMeta);
+function markDone() {
+  const r = rec(); if (!r) return;
+  if (!$("ctype").value) { alert("Pick a clip type first."); return; }
+  syncMeta();
+  if (!allScored(r)) { alert("Give all four categories a score from 0 to 3 first."); return; }
+  const odd = LABELS.filter(([key]) => (r.meta.scores[key] > 0) !== r.spans.some(s => s.label === key)).map(l => l[1]);
+  if (odd.length && !confirm(`Score and marked spans disagree for: ${odd.join(", ")}.\nA score of 1 or more should have a span, and a 0 should have none. Mark done anyway?`)) return;
+  r.meta.done = true; r.meta.duration = +(vid.duration || 0).toFixed(2); r.meta.window_end = +windowEnd().toFixed(2);
+  save(); renderList(); if (cur + 1 < files.length) openClip(cur + 1);
+}
+$("done").onclick = markDone;
+$("who").onchange = () => { localStorage.setItem(STORE + "-who", $("who").value); renderList(); if (cur >= 0) openClip(cur); };
+$("win").onchange = () => { localStorage.setItem(STORE + "-win", $("win").value); draw(); };
+
+// ---- export / backup
+function download(name, text, type = "text/csv") {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+}
+const csvCell = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+$("exp").onclick = () => {
+  const w = who(); if (!w || !db[w]) { alert("Nothing labeled under this name yet."); return; }
+  const spans = [["reel", "annotator", "label", "start", "end"]];
+  const clips = [["reel", ...LABELS.map(l => l[0]), "annotator", "duration", "window_end", "other", "note", "clip_type", "has_speech"]];
+  for (const [cid, r] of Object.entries(db[w])) {
+    if (!r.meta.done) continue;
+    r.spans.forEach(s => spans.push([cid, w, s.label, s.start, s.end]));
+    clips.push([cid, ...LABELS.map(l => r.meta.scores[l[0]]), w, r.meta.duration, r.meta.window_end,
+                +r.meta.other, r.meta.note, r.meta.clip_type, +r.meta.has_speech]);
+  }
+  download(`spans_${w}.csv`, spans.map(r => r.map(csvCell).join(",")).join("\n"));
+  setTimeout(() => download(`labels_${w}.csv`, clips.map(r => r.map(csvCell).join(",")).join("\n")), 300);
+};
+$("bak").onclick = () => download(`labeler_backup_${who() || "all"}.json`, JSON.stringify(db, null, 1), "application/json");
+$("imp").onchange = async e => {
+  const inc = upgrade(JSON.parse(await e.target.files[0].text()));
+  for (const [a, clips] of Object.entries(inc)) db[a] = Object.assign(db[a] || {}, clips);
+  save(); if (cur >= 0) openClip(cur); else renderList();
+  draw();
+};
+
+// ---- scroll timer (for collecting by hand at a fixed rate)
+let tid = null, n = 0, actx = null;
+function beep() { actx ||= new AudioContext(); const o = actx.createOscillator(), g = actx.createGain();
+  o.frequency.value = 880; g.gain.value = 0.15; o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.08); }
+$("openTimer").onclick = () => { $("timer").style.display = "flex"; };
+$("tClose").onclick = () => { clearInterval(tid); tid = null; $("tGo").textContent = "Start"; $("timer").style.display = "none"; };
+$("tGo").onclick = () => {
+  if (tid) { clearInterval(tid); tid = null; $("tGo").textContent = "Start"; return; }
+  n = 0; $("tN").textContent = 0; $("tGo").textContent = "Stop"; beep();
+  tid = setInterval(() => { n++; $("tN").textContent = n; beep();
+    if (n >= +$("tMax").value) { clearInterval(tid); tid = null; $("tGo").textContent = "Start"; } }, +$("tEvery").value * 1000);
+};
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

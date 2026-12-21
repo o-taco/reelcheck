@@ -641,7 +641,7 @@ function show(data, stage = "", replacing = false) {
     ? `saved ${new Date(data.saved_at).toLocaleDateString("en", { month: "short", day: "numeric" })}`
     : `${Math.round(data.seconds)} s`;
   const label = data.method === "quick" ? "Quick look" : `${METHODS[data.method]} method`;
-  fillCard(data.scores, replacing ? "updated" : "landed", `${label} · ${data.model} · ${stage || finished}`);
+  fillCard(data.scores, replacing ? "updated" : "landed", `${label} · ${data.model} · ${finished}${stage && ` · ${stage}`}`);
   $("again").hidden = !data.saved_at;
   $("note").hidden = false;
   $("note").textContent = data.summary || "";

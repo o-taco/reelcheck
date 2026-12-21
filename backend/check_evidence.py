@@ -5,8 +5,8 @@ For every piece of selective_edits evidence, we check whether a real cut falls i
 its time range. Long time ranges contain cuts just by luck, so we also work out how
 often a range of the same length would contain a cut if it were placed at random.
 
-This only works on methods that find the cuts themselves. GROUNDED is told where the cuts
-are, so its results are refused.
+This only works on methods that find the cuts themselves. GROUNDED and LOCAL --grounded are
+told where the cuts are, so their results are refused.
 
     python check_evidence.py results/direct ../reels
 """
@@ -40,7 +40,7 @@ def check(results, reels):
     skipped = []
     for path in sorted(Path(results).glob("*.run1.json")):
         result = json.loads(path.read_text(encoding="utf-8"))
-        if result.get("method") == "grounded":
+        if result.get("method") in ("grounded", "local_grounded"):
             raise ValueError("Grounded results can't be checked: the model was given the list of cuts.")
         items = [e for e in result["evidence"] if e["category"] == "selective_edits"]
         if not items:

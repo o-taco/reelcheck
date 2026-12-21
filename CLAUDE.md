@@ -19,12 +19,15 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - `backend/compare.py`: kappa, F1, MAE. No sklearn, on purpose.
 - `backend/measure.py` + `direct_mllm.py --grounded`: the **GROUNDED** method. ffmpeg measures cuts, loudness
   jumps and silences, and Gemini gets the list with the normal prompt. Its own `config_id` and results folder.
+- `backend/local_mllm.py`: the **LOCAL** method. Gemma 4 E4B on this computer through llama.cpp, with DIRECT's
+  prompt. Frames and sound pieces instead of a video file. Command line only: Render can't run it.
+- `labeler/label_app.html`: marks and scores reels by hand. Its `labels_<name>.csv` works in `compare.py`.
 - `backend/check_evidence.py`: experiment. Do claimed cuts match real cuts found by ffmpeg, beyond chance?
   Never on GROUNDED, which is told where the cuts are.
 - `direct_mllm.py --no-audio`: experiment. Same prompt, silent video; its own `config_id` and results folder.
 - `docs/index.html`: the whole website. One file, no build step, served by GitHub Pages. Its look (the
   "ratings card" direction) is recorded in `.impeccable/surfaces/` and `DESIGN.md`.
-- `labels/`: human label CSVs. `results/` and `reels/` are gitignored.
+- `labels/`: human label CSVs. `results/`, `reels/` and `models/` are gitignored.
 
 ## Commands (PowerShell, from `backend/`, with the venv on)
 

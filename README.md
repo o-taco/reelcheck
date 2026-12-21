@@ -92,6 +92,26 @@ python direct_mllm.py ..\reels --out results\grounded --grounded
 python compare.py --human ..\labels\human.csv --methods results\direct results\grounded
 ```
 
+## The local method
+
+An open model (Gemma 4 E4B) scores the reels on your own computer: no API key, no quota, and we could fine-tune
+it later. It needs an NVIDIA GPU with about 8 GB of memory. It can't open videos, so ffmpeg gives it still frames
+(2 per second, 60 at most) and the sound in 30-second pieces. The prompt is the same as Direct's.
+`--grounded` also gives it ffmpeg's list of cuts and sound changes, like the grounded method. Thinking is off:
+`$env:LOCAL_THINKING = "on"` turns it on, but on 6 test Shorts it took 3 times as long and scored jokes as exaggeration.
+
+Set it up once. Everything goes in `models/`, which git ignores:
+
+1. Download two files from [this page](https://huggingface.co/unsloth/gemma-4-e4b-it-qat-GGUF/tree/main) into
+   `models/`: `gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf` (4.2 GB) and `mmproj-F16.gguf` (1 GB).
+2. From [llama.cpp's releases](https://github.com/ggml-org/llama.cpp/releases/tag/b13581), download the two
+   `win-cuda-12.4-x64` zips (one starts with `llama`, one with `cudart`) and unzip both into `models/llama.cpp/`.
+
+```powershell
+python local_mllm.py ..\reels --out results\local
+python compare.py --human ..\labels\human.csv --methods results\direct results\local
+```
+
 ## Experiments
 
 These test what the model really pays attention to. Use the same reels for each.
