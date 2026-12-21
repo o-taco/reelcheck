@@ -3,6 +3,8 @@
     python direct_mllm.py reel.mp4                                 print JSON
     python direct_mllm.py reels/ --out results/direct [--runs N]   one JSON per reel and run
     python direct_mllm.py reels/ --out results/direct_noaudio --no-audio   experiment: video only
+    python direct_mllm.py reels/ --out results/grounded --grounded         GROUNDED method: ffmpeg
+                                        measures the cuts and sound first, and Gemini gets the list
 """
 import argparse
 import hashlib
@@ -22,6 +24,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 
+import measure
 from rubric import (CATEGORY_IDS, OUTPUT_FORMAT, SCORING_RULES, rubric_text,
                     score_vector, validate_result)
 from video import MIME_TYPES, BadVideo, probe_duration
@@ -76,9 +79,10 @@ def settings():
     }
 
 
-def config_id(model, fps, audio=True, thinking=None):
-    """Short hash of model + fps + prompt (+ "no audio", + thinking level). Used as the cache key."""
+def config_id(model, fps, audio=True, thinking=None, grounded=False):
+    """Short hash of everything that affects the scores. Used as the cache key."""
     extra = ([] if audio else ["no audio"]) + ([f"thinking {thinking}"] if thinking else [])
+    extra += [measure.SETTINGS] if grounded else []
     key = json.dumps([model, fps, SYSTEM_PROMPT, USER_PROMPT] + extra)
     return hashlib.sha256(key.encode()).hexdigest()[:12]
 
@@ -116,25 +120,30 @@ def with_retry(call, attempts=MAX_ATTEMPTS):
         time.sleep(wait)
 
 
-def analyze_direct(video, client=None, audio=True, fallback=None):
+def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False):
     """Score one reel. Raises BadVideo or ModelError.
 
     audio=False is an experiment: the model gets the same prompt but a silent copy
     of the video, which shows how much each score depends on the sound.
 
+    grounded=True is the GROUNDED method: same prompt, plus a list of the cuts, loudness
+    jumps and silences that ffmpeg measured (see measure.py).
+
     fallback is a second model to race when the main one is slow or busy. Only the website
     sets it: research runs must all use the same model, or the comparison is unfair.
     """
+    if grounded and not audio:
+        raise ValueError("--grounded describes the sound, so it can't be combined with --no-audio")
     path = Path(video)
     mime = MIME_TYPES.get(path.suffix.lower())
     if mime is None:
         raise BadVideo(f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
     duration = probe_duration(path)
     if audio:
-        return _analyze(path, path, mime, duration, client, audio, fallback)
+        return _analyze(path, path, mime, duration, client, audio, fallback, grounded)
     with tempfile.TemporaryDirectory() as folder:
         silent = _without_audio(path, Path(folder))
-        return _analyze(path, silent, mime, duration, client, audio, fallback)
+        return _analyze(path, silent, mime, duration, client, audio, fallback, grounded)
 
 
 def _without_audio(path, folder):
@@ -147,7 +156,7 @@ def _without_audio(path, folder):
     return silent
 
 
-def _analyze(original, path, mime, duration, client, audio, fallback):
+def _analyze(original, path, mime, duration, client, audio, fallback, grounded):
     cfg = settings()
     model = cfg["model"]
     client = client or make_client()
@@ -155,18 +164,24 @@ def _analyze(original, path, mime, duration, client, audio, fallback):
 
     uploaded = None
     steps = []  # (step, seconds), written to the server log so slow steps are easy to spot
+    prompt, found = USER_PROMPT.format(duration=duration), None
+    if grounded:
+        found = measure.measure(path)
+        prompt += "\n\n" + measure.as_prompt(found)
+        steps.append(("measuring", time.monotonic() - started))
+    upload_started = time.monotonic()
     if path.stat().st_size <= cfg["inline_max_bytes"]:
         source = {"inline_data": types.Blob(data=path.read_bytes(), mime_type=mime)}
     else:
         uploaded = _upload(client, path, mime)
         source = {"file_data": types.FileData(file_uri=uploaded.uri, mime_type=mime)}
-        steps.append(("upload to Google", time.monotonic() - started))
+        steps.append(("upload to Google", time.monotonic() - upload_started))
 
     tokens = {"input": 0, "output": 0, "thinking": 0, "total": 0}
     try:
         contents = types.Content(role="user", parts=[
             types.Part(**source, video_metadata=types.VideoMetadata(fps=cfg["fps"])),
-            types.Part(text=USER_PROMPT.format(duration=duration)),
+            types.Part(text=prompt),
         ])
         thinking = types.ThinkingConfig(thinking_level=cfg["thinking"].upper()) if cfg["thinking"] else None
 
@@ -208,13 +223,14 @@ def _analyze(original, path, mime, duration, client, audio, fallback):
          + f"{tokens['thinking']:,} thinking, {tokens['output']:,} out")
     return {
         "reel": original.stem,
-        "method": "direct" if audio else "direct_noaudio",
+        "method": "grounded" if grounded else "direct" if audio else "direct_noaudio",
         **result,
         "model": model,
         "fps": cfg["fps"],
         "thinking": cfg["thinking"] or "default",
         "audio": audio,
-        "config_id": config_id(model, cfg["fps"], audio, cfg["thinking"]),
+        "config_id": config_id(model, cfg["fps"], audio, cfg["thinking"], grounded),
+        "measured": found,
         "duration": round(duration, 2),
         "seconds": round(seconds, 2),
         "tokens": tokens,
@@ -303,7 +319,7 @@ def _log(message):
 # ---------------------------------------------------------------- command line
 
 
-def run_folder(source, out, runs=1, client=None, audio=True):
+def run_folder(source, out, runs=1, client=None, audio=True, grounded=False):
     """Analyze every reel. Returns (done, cached, failed, total tokens)."""
     source, out = Path(source), Path(out)
     reels = [source] if source.is_file() else sorted(
@@ -313,10 +329,10 @@ def run_folder(source, out, runs=1, client=None, audio=True):
     if clashes:
         raise ValueError(f"Two reels share a name, rename one: {', '.join(clashes)}")
     cfg = settings()
-    wanted = config_id(cfg["model"], cfg["fps"], audio, cfg["thinking"])
+    wanted = config_id(cfg["model"], cfg["fps"], audio, cfg["thinking"], grounded)
     out.mkdir(parents=True, exist_ok=True)
-    sound = "" if audio else ", NO AUDIO"
-    print(f"{len(reels)} reels, {runs} run(s), {cfg['model']} at {cfg['fps']:g} fps{sound}, config {wanted}")
+    kind = ", GROUNDED" if grounded else "" if audio else ", NO AUDIO"
+    print(f"{len(reels)} reels, {runs} run(s), {cfg['model']} at {cfg['fps']:g} fps{kind}, config {wanted}")
 
     done = cached = failed = total = 0
     for reel in reels:
@@ -329,7 +345,7 @@ def run_folder(source, out, runs=1, client=None, audio=True):
                 continue
             try:
                 client = client or make_client()
-                result = analyze_direct(reel, client, audio)
+                result = analyze_direct(reel, client, audio, grounded=grounded)
                 _save(target, {**result, "run": run})
             except Exception as error:  # one bad reel must not stop the batch
                 failed += 1
@@ -377,16 +393,21 @@ def main(argv=None):
     parser.add_argument("--runs", type=_positive, default=1, help="repeat each reel N times")
     parser.add_argument("--no-audio", dest="audio", action="store_false",
                         help="experiment: send the video without its sound")
+    parser.add_argument("--grounded", action="store_true",
+                        help="GROUNDED method: measure cuts and sound first and give Gemini the list")
     args = parser.parse_args(argv)
+    if args.grounded and not args.audio:
+        parser.error("--grounded and --no-audio can't be combined")
     if not args.source.exists():
         parser.error(f"{args.source} does not exist")
     if args.out is None and (args.source.is_dir() or args.runs > 1):
         parser.error("--out is needed for a folder or for --runs")
     try:
         if args.out is None:
-            print(json.dumps(analyze_direct(args.source, audio=args.audio), indent=2, ensure_ascii=False))
+            result = analyze_direct(args.source, audio=args.audio, grounded=args.grounded)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
-        failed = run_folder(args.source, args.out, args.runs, audio=args.audio)[2]
+        failed = run_folder(args.source, args.out, args.runs, audio=args.audio, grounded=args.grounded)[2]
         return 1 if failed else 0
     except (ValueError, RuntimeError) as error:  # includes BadVideo and ModelError
         _log(f"Error: {error}")

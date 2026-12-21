@@ -137,6 +137,9 @@
   @keyframes land { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
   .note { margin-top: 14px; font-size: 15px; color: var(--muted); }
 
+  .again { margin-top: 10px; padding: 6px 14px; border: var(--thin); background: none; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .again:hover { background: #e8e5dc; }
+
   /* timeline */
   h2 { margin: 36px 0 12px; font-size: 24px; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 10px; font-size: 15px; }
@@ -169,12 +172,13 @@
   @media (max-width: 760px) {
     header { gap: 10px 12px; }
     .wordmark { font-size: 28px; width: 100%; }
-    .methods { margin: 0; }
-    .pick { margin-left: auto; padding: 10px 16px; }
+    .methods { margin: 0; width: 100%; }
+    .methods label { flex: 1; text-align: center; }
+    .pick { width: 100%; text-align: center; }
     main { grid-template-columns: 1fr; grid-template-areas: "card" "stage" "rest"; }
     .stage { padding: 0 var(--side) 8px; border-right: 0; }
     .stage-inner { position: static; margin: 0 auto; width: min(100%, 300px); }
-    .results { padding: 24px var(--side); }
+    .results, #top { padding: 24px var(--side); }
     .rest { padding-top: 0; }
     .cells { grid-template-columns: 1fr 1fr; }
     .cell:nth-child(3) { border-left: 0; }
@@ -194,6 +198,7 @@
   <fieldset class="methods">
     <legend>Method</legend>
     <label title="One AI model watches and listens to the reel"><input type="radio" name="method" value="direct" checked>Direct</label>
+    <label title="Software measures the cuts and sound first, then the AI model judges them"><input type="radio" name="method" value="grounded">Grounded</label>
     <label title="The reel becomes a script, then gets scored"><input type="radio" name="method" value="text">Text</label>
   </fieldset>
   <label class="pick" id="pick"><input type="file" id="file" accept=".mp4,.mov,.m4v,.webm"><span id="pick-text">Check a reel</span></label>
@@ -208,6 +213,7 @@
       <div class="cells" id="cells"></div>
     </article>
     <p class="note" id="note"></p>
+    <button type="button" class="again" id="again" hidden>Check it again</button>
   </section>
 
   <section class="stage">
@@ -237,7 +243,7 @@
   </section>
 </main>
 
-<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it.</footer>
+<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it. Results are saved in this browser only.</footer>
 <div id="tip" hidden></div>
 
 <script>
@@ -247,6 +253,7 @@ const CATEGORIES = [
   ["emotional_cues", "Emotional cues"],
   ["exaggeration", "Exaggeration"],
 ];
+const METHODS = { direct: "Direct", grounded: "Grounded", text: "Text" };
 const CHANNELS = { transcript: "Words", audio: "Sound", visual: "Visuals" };
 const LEVELS = ["None", "Mild", "Clear", "Heavy"];
 const EXAMPLE = { selective_edits: 1, loaded_words: 3, emotional_cues: 2, exaggeration: 0 };
@@ -263,7 +270,7 @@ const el = (tag, className, text) => {
 };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const limits = { upload_mb: 50, video_seconds: 180 };
-let videoUrl = null, busy = false, duration = 0;
+let videoUrl = null, busy = false, duration = 0, lastFile = null;
 
 // Wakes a sleeping server while the visitor picks a file, and fetches the real limits.
 fetch(`${BACKEND_URL}/health`).then((r) => r.json()).then((health) => {
@@ -381,9 +388,46 @@ function setBusy(on) {
   for (const input of document.querySelectorAll(".methods input")) input.disabled = on;
 }
 
-async function check(file) {
+// Finished results are kept in this browser, so the same reel opens instantly next time, even
+// when the server or Gemini is down. The key is a hash of the video file, not its name.
+const SAVED = "reelcheck-results";
+const MAX_SAVED = 50;
+
+async function savedKey(file, method) {
+  try {
+    const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    return `${method}-${[...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  } catch {
+    return null;  // saving is a bonus: without it the reel is simply checked again
+  }
+}
+
+function readSaved() {
+  try { return JSON.parse(localStorage.getItem(SAVED)) || {}; } catch { return {}; }
+}
+
+function save(key, data) {
+  if (!key) return;
+  const { [key]: old, ...others } = readSaved();  // put it last, so the oldest is dropped first
+  const newest = [...Object.entries(others), [key, { ...data, saved_at: Date.now() }]].slice(-MAX_SAVED);
+  try { localStorage.setItem(SAVED, JSON.stringify(Object.fromEntries(newest))); } catch { /* storage is full or off */ }
+}
+
+$("again").addEventListener("click", () => { if (lastFile && !busy) check(lastFile, true); });
+
+async function check(file, fresh = false) {
   const method = document.querySelector(".methods :checked").value;
+  lastFile = file;
   setBusy(true);
+  setStatus("");
+  $("again").hidden = true;
+  const key = await savedKey(file, method);
+  const saved = key && !fresh && readSaved()[key];
+  if (saved) {
+    setBusy(false);
+    $("pick-text").textContent = "Check another reel";
+    return show(saved);
+  }
   $("timeline-section").hidden = true;
   $("note").hidden = true;
   fillCard(null, "waiting", "Usually 10 to 60 seconds");
@@ -404,7 +448,7 @@ async function check(file) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.scores) fail(errorMessage(response.status, data.detail));
-    else show(data);
+    else { save(key, data); show(data); }
   } catch (error) {
     fail(error.name === "TimeoutError" ? "This took too long, so we stopped. Try again." : WAKING);
   } finally {
@@ -424,7 +468,11 @@ function fail(message) {
 function show(data) {
   duration = data.duration;
   setStatus("");
-  fillCard(data.scores, "landed", `${data.method === "text" ? "Text" : "Direct"} method · ${data.model} · ${Math.round(data.seconds)} s`);
+  const finished = data.saved_at
+    ? `saved ${new Date(data.saved_at).toLocaleDateString("en", { month: "short", day: "numeric" })}`
+    : `${Math.round(data.seconds)} s`;
+  fillCard(data.scores, "landed", `${METHODS[data.method]} method · ${data.model} · ${finished}`);
+  $("again").hidden = !data.saved_at;
   $("note").hidden = false;
   $("note").textContent = data.summary || "";
 

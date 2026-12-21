@@ -135,7 +135,7 @@ def health(request: Request):
 
 @app.post("/analyze")
 def analyze(request: Request, file: UploadFile = File(),
-            method: Literal["direct", "text"] = Form("direct")):
+            method: Literal["direct", "grounded", "text"] = Form("direct")):
     # A plain def: FastAPI runs it in a thread, so slow model calls don't block others.
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in MIME_TYPES:
@@ -160,10 +160,13 @@ def analyze(request: Request, file: UploadFile = File(),
             raise HTTPException(429, f"You have used all {REELS_PER_IP_PER_DAY} reels for today. "
                                      "Come back tomorrow.")
         try:
-            if method == "direct":
-                result = analyze_direct(path, fallback=FALLBACK_MODEL)
-            else:
+            if method == "text":
                 result = analyze_text(path)
+            else:
+                result = analyze_direct(path, fallback=FALLBACK_MODEL, grounded=method == "grounded")
+        except BadVideo as error:  # ffmpeg could not measure it, so Gemini was never asked
+            daily_limit.give_back(ip)
+            raise HTTPException(400, str(error)) from error
         except NotImplementedError as error:
             daily_limit.give_back(ip)
             raise HTTPException(501, f"The {method} method isn't built yet.") from error

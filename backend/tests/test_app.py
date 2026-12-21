@@ -108,3 +108,18 @@ def test_busy_models_502_does_not_use_up_the_limit(web, reel, gemini):
     assert response.status_code == 502 and "overloaded" in response.json()["detail"]
     assert {r["model"] for r in gemini.requests} == {"gemini-3.8-flash", "gemini-3.6-flash"}
     assert sum(api.daily_limit.used.values()) == 0
+
+
+def test_grounded_200(web, reel, gemini):
+    response = send(web, reel.read_bytes(), method="grounded")
+    assert response.status_code == 200 and response.json()["method"] == "grounded"
+    assert "Software measured" in gemini.requests[0]["contents"].parts[1].text
+
+
+def test_failed_measuring_400_does_not_use_up_the_limit(web, reel, gemini, monkeypatch):
+    def too_slow(path):
+        raise api.BadVideo("Measuring this video took too long. Try the Direct method.")
+    monkeypatch.setattr(direct_mllm.measure, "measure", too_slow)
+    response = send(web, reel.read_bytes(), method="grounded")
+    assert response.status_code == 400 and "Direct" in response.json()["detail"]
+    assert gemini.requests == [] and sum(api.daily_limit.used.values()) == 0

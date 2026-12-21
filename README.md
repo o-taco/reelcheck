@@ -78,6 +78,17 @@ python compare.py --consistency results\direct
 
 With only a few reels these numbers jump around a lot, so always report how many reels you used.
 
+## The grounded method
+
+Plain Direct makes Gemini find every cut and sound change by itself. Grounded measures them first with ffmpeg
+(cuts, sudden loudness jumps, silences), then gives Gemini the list along with the video. Everything else is
+the same, so the comparison shows whether the measurements help:
+
+```powershell
+python direct_mllm.py ..\reels --out results\grounded --grounded
+python compare.py --human ..\labels\human.csv --methods results\direct results\grounded
+```
+
 ## Experiments
 
 These test what the model really pays attention to. Use the same reels for each.
@@ -102,6 +113,7 @@ python check_evidence.py results\direct ..\reels
 
 It prints how many claimed cuts match a real one, and how many would match by luck alone. Only the
 first number being much higher than the second means the model is really watching for cuts.
+Don't run this on grounded results: that method is told where the cuts are.
 
 ## Deploy
 

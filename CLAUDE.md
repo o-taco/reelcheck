@@ -16,7 +16,10 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - `backend/video.py`: ffprobe helper and allowed file types.
 - `backend/app.py`: FastAPI. Runs on Render's free plan (Docker, root directory `backend`), holds the API key.
 - `backend/compare.py`: kappa, F1, MAE. No sklearn, on purpose.
+- `backend/measure.py` + `direct_mllm.py --grounded`: the **GROUNDED** method. ffmpeg measures cuts, loudness
+  jumps and silences, and Gemini gets the list with the normal prompt. Its own `config_id` and results folder.
 - `backend/check_evidence.py`: experiment. Do claimed cuts match real cuts found by ffmpeg, beyond chance?
+  Never on GROUNDED, which is told where the cuts are.
 - `direct_mllm.py --no-audio`: experiment. Same prompt, silent video; its own `config_id` and results folder.
 - `docs/index.html`: the whole website. One file, no build step, served by GitHub Pages. Its look (the
   "ratings card" direction) is recorded in `.impeccable/surfaces/` and `DESIGN.md`.
@@ -48,6 +51,9 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 
 ## Gotchas
 
+- GROUNDED decodes the whole video, which is slow on Render's 0.1 CPU. See "measuring" in the timing line.
+- The website saves finished results in the visitor's browser (localStorage, by file hash and method). After
+  a prompt change, old saved results still show until someone clicks "Check it again".
 - Gemini samples video at 1 fps by default, which misses fast cuts. We set `DIRECT_FPS=4`.
 - `DIRECT_THINKING` (low/medium/high) changes speed and `config_id`. Each analysis logs a timing line
   (how long the upload and each model took) to stderr, which shows in Render's Logs tab.
