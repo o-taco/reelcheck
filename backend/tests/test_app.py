@@ -1,6 +1,7 @@
 import pytest
 from conftest import FakeGemini
 from fastapi.testclient import TestClient
+from google.genai import errors
 
 import app as api
 import direct_mllm
@@ -99,3 +100,11 @@ def test_visitor_ip(web, forwarded, expected):
 def test_cors(web, origin, allowed):
     response = web.options("/analyze", headers={"Origin": origin, "Access-Control-Request-Method": "POST"})
     assert (response.headers.get("access-control-allow-origin") == origin) is allowed
+
+
+def test_busy_models_502_does_not_use_up_the_limit(web, reel, gemini):
+    gemini.answers = [errors.ServerError(503, {"error": {"message": "high demand"}})]
+    response = send(web, reel.read_bytes())
+    assert response.status_code == 502 and "overloaded" in response.json()["detail"]
+    assert {r["model"] for r in gemini.requests} == {"gemini-3.8-flash", "gemini-3.6-flash"}
+    assert sum(api.daily_limit.used.values()) == 0

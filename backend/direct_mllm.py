@@ -40,6 +40,7 @@ USER_PROMPT = "This reel is {duration:.1f} seconds long. Score it."
 TEMPERATURE = 0
 
 MAX_ATTEMPTS = 4
+ATTEMPTS_BEFORE_FALLBACK = 2  # don't keep a visitor waiting when there is a backup model
 BACKOFF_SECONDS = 2
 REQUEST_TIMEOUT_SECONDS = 120
 FILE_POLL_SECONDS = 2
@@ -48,6 +49,10 @@ FILE_TIMEOUT_SECONDS = 120
 
 class ModelError(RuntimeError):
     """The model call failed for good. The message is safe to show users."""
+
+
+class ModelBusy(ModelError):
+    """Every try hit an overload, a rate limit or a network problem. Another model may work."""
 
 
 def settings():
@@ -86,9 +91,9 @@ def make_client():
     )
 
 
-def with_retry(call):
+def with_retry(call, attempts=MAX_ATTEMPTS):
     """Run call(), retrying 429s, 5xxs and network drops with exponential backoff."""
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    for attempt in range(1, attempts + 1):
         try:
             return call()
         except errors.APIError as error:
@@ -98,22 +103,25 @@ def with_retry(call):
                 raise ModelError(f"The model rejected the request (error {code}).") from error
             problem = error
             message = ("The model is over its rate limit or quota. Try again later." if code == 429
-                       else "The model is having problems right now. Try again later.")
+                       else "Google's AI is overloaded right now. Try again in a few minutes.")
         except httpx.TransportError as error:
             problem, message = error, "Could not reach the model. Try again later."
-        if attempt == MAX_ATTEMPTS:
+        if attempt == attempts:
             _log(f"Giving up after {attempt} attempts: {problem}")
-            raise ModelError(message) from problem
+            raise ModelBusy(message) from problem
         wait = BACKOFF_SECONDS * 2 ** (attempt - 1) + random.random()
         _log(f"{type(problem).__name__} {getattr(problem, 'code', '')}, retrying in {wait:.0f}s")
         time.sleep(wait)
 
 
-def analyze_direct(video, client=None, audio=True):
+def analyze_direct(video, client=None, audio=True, fallback=None):
     """Score one reel. Raises BadVideo or ModelError.
 
     audio=False is an experiment: the model gets the same prompt but a silent copy
     of the video, which shows how much each score depends on the sound.
+
+    fallback is a second model to use when the main one is too busy. Only the website
+    sets it: research runs must all use the same model, or the comparison is unfair.
     """
     path = Path(video)
     mime = MIME_TYPES.get(path.suffix.lower())
@@ -121,9 +129,10 @@ def analyze_direct(video, client=None, audio=True):
         raise BadVideo(f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
     duration = probe_duration(path)
     if audio:
-        return _analyze(path, path, mime, duration, client, audio)
+        return _analyze(path, path, mime, duration, client, audio, fallback)
     with tempfile.TemporaryDirectory() as folder:
-        return _analyze(path, _without_audio(path, Path(folder)), mime, duration, client, audio)
+        silent = _without_audio(path, Path(folder))
+        return _analyze(path, silent, mime, duration, client, audio, fallback)
 
 
 def _without_audio(path, folder):
@@ -136,8 +145,9 @@ def _without_audio(path, folder):
     return silent
 
 
-def _analyze(original, path, mime, duration, client, audio):
+def _analyze(original, path, mime, duration, client, audio, fallback):
     cfg = settings()
+    model = cfg["model"]
     client = client or make_client()
     started = time.monotonic()
 
@@ -157,10 +167,10 @@ def _analyze(original, path, mime, duration, client, audio):
             types.Part(text=USER_PROMPT.format(duration=duration)),
         ])
         thinking = types.ThinkingConfig(thinking_level=cfg["thinking"].upper()) if cfg["thinking"] else None
-        for _ in range(2):  # ask once more if the answer is unusable
-            asked = time.monotonic()
-            response = with_retry(lambda: client.models.generate_content(
-                model=cfg["model"],
+
+        def ask():
+            return client.models.generate_content(
+                model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=SYSTEM_PROMPT,
@@ -168,8 +178,21 @@ def _analyze(original, path, mime, duration, client, audio):
                     response_mime_type="application/json",
                     thinking_config=thinking,
                 ),
-            ))
-            steps.append(("model", time.monotonic() - asked))
+            )
+
+        for _ in range(2):  # ask once more if the answer is unusable
+            asked = time.monotonic()
+            if fallback and model != fallback:
+                try:
+                    response = with_retry(ask, ATTEMPTS_BEFORE_FALLBACK)
+                except ModelBusy:
+                    _log(f"{model} is too busy, switching to {fallback}")
+                    steps.append((f"waiting for {model}", time.monotonic() - asked))
+                    model, asked = fallback, time.monotonic()
+                    response = with_retry(ask)
+            else:
+                response = with_retry(ask)
+            steps.append((model, time.monotonic() - asked))
             _add_tokens(tokens, response.usage_metadata)
             raw = response.text or ""  # None when the model blocks the video
             result = validate_result(raw, duration)
@@ -191,11 +214,11 @@ def _analyze(original, path, mime, duration, client, audio):
         "reel": original.stem,
         "method": "direct" if audio else "direct_noaudio",
         **result,
-        "model": cfg["model"],
+        "model": model,
         "fps": cfg["fps"],
         "thinking": cfg["thinking"] or "default",
         "audio": audio,
-        "config_id": config_id(cfg["model"], cfg["fps"], audio, cfg["thinking"]),
+        "config_id": config_id(model, cfg["fps"], audio, cfg["thinking"]),
         "duration": round(duration, 2),
         "seconds": round(seconds, 2),
         "tokens": tokens,

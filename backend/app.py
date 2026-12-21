@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from direct_mllm import ModelError, analyze_direct
+from direct_mllm import ModelBusy, ModelError, analyze_direct
 from text_method import analyze_text
 from video import MIME_TYPES, BadVideo, probe_duration
 
@@ -22,6 +22,7 @@ log = logging.getLogger("uvicorn.error")
 MAX_UPLOAD_MB = float(os.getenv("MAX_UPLOAD_MB") or 50)
 MAX_VIDEO_SECONDS = float(os.getenv("MAX_VIDEO_SECONDS") or 180)
 REELS_PER_IP_PER_DAY = int(os.getenv("REELS_PER_IP_PER_DAY") or 30)
+FALLBACK_MODEL = os.getenv("DIRECT_FALLBACK_MODEL") or "gemini-3.6-flash"  # when the main one is busy
 MAX_UPLOAD_BYTES = int(MAX_UPLOAD_MB * 1_000_000)
 TOO_BIG = f"This file is too big. The limit is {MAX_UPLOAD_MB:g} MB."
 
@@ -159,11 +160,16 @@ def analyze(request: Request, file: UploadFile = File(),
             raise HTTPException(429, f"You have used all {REELS_PER_IP_PER_DAY} reels for today. "
                                      "Come back tomorrow.")
         try:
-            result = analyze_direct(path) if method == "direct" else analyze_text(path)
+            if method == "direct":
+                result = analyze_direct(path, fallback=FALLBACK_MODEL)
+            else:
+                result = analyze_text(path)
         except NotImplementedError as error:
             daily_limit.give_back(ip)
             raise HTTPException(501, f"The {method} method isn't built yet.") from error
         except ModelError as error:
+            if isinstance(error, ModelBusy):  # not the visitor's fault, so it doesn't count
+                daily_limit.give_back(ip)
             log.error("Model error: %s", error)
             raise HTTPException(502, str(error)) from error
         except Exception as error:

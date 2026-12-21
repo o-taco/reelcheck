@@ -3,7 +3,7 @@ import shutil
 
 import httpx
 import pytest
-from conftest import FakeGemini
+from conftest import GOOD_ANSWER, FakeGemini
 from google.genai import errors
 
 import direct_mllm
@@ -131,3 +131,24 @@ def test_cli_prints_json(reel, monkeypatch, capsys):
     monkeypatch.setattr(direct_mllm, "make_client", FakeGemini)
     assert direct_mllm.main([str(reel)]) == 0
     assert json.loads(capsys.readouterr().out)["method"] == "direct"
+
+
+def test_busy_model_switches_to_the_fallback(reel):
+    client = FakeGemini(api_error(503), api_error(503), json.dumps(GOOD_ANSWER))
+    result = analyze_direct(reel, client, fallback="backup")
+    assert [r["model"] for r in client.requests] == ["gemini-3.8-flash"] * 2 + ["backup"]
+    assert result["model"] == "backup"
+    assert result["config_id"] == direct_mllm.config_id("backup", 4.0)
+
+
+def test_fallback_is_not_used_for_bad_requests(reel):
+    client = FakeGemini(api_error(400))
+    with pytest.raises(ModelError):
+        analyze_direct(reel, client, fallback="backup")
+    assert len(client.requests) == 1
+
+
+def test_command_line_never_switches_models(reel, tmp_path):
+    client = FakeGemini(api_error(503))
+    assert run_folder(reel, tmp_path, client=client)[2] == 1
+    assert {r["model"] for r in client.requests} == {"gemini-3.8-flash"}

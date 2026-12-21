@@ -50,7 +50,9 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 
 - Gemini samples video at 1 fps by default, which misses fast cuts. We set `DIRECT_FPS=4`.
 - `DIRECT_THINKING` (low/medium/high) changes speed and `config_id`. Each analysis logs a timing line
-  ("upload ... model ...") to stderr, which shows in Render's Logs tab.
+  (how long the upload and each model took) to stderr, which shows in Render's Logs tab.
+- Gemini often answers 503 (overloaded). The website then switches to `DIRECT_FALLBACK_MODEL`. The command
+  line never does, so research results all come from one model. Rerun the command to fill in failed reels.
 - Gemini's request limit is 20 MB after base64, so files over 14 MB go through the Files API.
 - `temperature=0` is deprecated and may be ignored by newer Gemini models. Measure repeatability
   with `--runs` and `--consistency`.

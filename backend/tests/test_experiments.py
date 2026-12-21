@@ -75,7 +75,7 @@ def test_thinking_level(reel, monkeypatch, capsys):
     assert client.requests[1]["config"].thinking_config.thinking_level == "LOW"
     assert result["thinking"] == "low"
     assert result["config_id"] == config_id("gemini-3.8-flash", 4.0, thinking="low") != config_id("gemini-3.8-flash", 4.0)
-    assert "model 0s" in capsys.readouterr().err  # the timing line for the server log
+    assert "gemini-3.8-flash 0s" in capsys.readouterr().err  # the timing line for the server log
 
 
 def test_bad_thinking_level(reel, monkeypatch):

@@ -424,7 +424,7 @@ function fail(message) {
 function show(data) {
   duration = data.duration;
   setStatus("");
-  fillCard(data.scores, "landed", `${data.method === "text" ? "Text" : "Direct"} method · ${Math.round(data.seconds)} s`);
+  fillCard(data.scores, "landed", `${data.method === "text" ? "Text" : "Direct"} method · ${data.model} · ${Math.round(data.seconds)} s`);
   $("note").hidden = false;
   $("note").textContent = data.summary || "";
 
