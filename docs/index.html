@@ -97,10 +97,20 @@
   .frame.has-video { cursor: default; background: #000; }
   .frame.has-video:hover { background: #000; }
   .frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .frame .empty { padding: 24px; }
   .frame .empty b { display: block; font-size: 28px; margin-bottom: 10px; }
   .frame .empty span { color: var(--muted); font-size: 15px; }
   .filename { margin-top: 12px; font-size: 15px; color: var(--muted); overflow-wrap: anywhere; }
+  .link { margin-top: 16px; }
+  .link label { display: block; margin-bottom: 6px; font-size: 15px; font-weight: 600; }
+  .link div { display: flex; }
+  .link input { flex: 1; min-width: 0; padding: 8px 10px; border: var(--thin); border-right: 0; border-radius: 0; background: var(--paper); }
+  .link input::placeholder { color: var(--muted); opacity: 1; }
+  .link button { padding: 8px 16px; border: var(--thin); background: var(--ink); color: var(--ground); font-weight: 600; cursor: pointer; }
+  .link button:hover { background: var(--blue-dark); }
+  .link button:disabled { background: var(--muted); cursor: progress; }
+  .link :focus-visible { position: relative; }
   .meter { height: 6px; margin-top: 10px; background: #dedad0; overflow: hidden; }
   .meter i { display: block; height: 100%; width: 30%; background: var(--blue); animation: run 1.4s ease-in-out infinite; }
   @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
@@ -224,6 +234,10 @@
       </div>
       <p class="filename" id="filename"></p>
       <div class="meter" id="meter" hidden><i></i></div>
+      <form class="link" id="link-form" novalidate>
+        <label for="link">Or paste a YouTube Shorts link</label>
+        <div><input id="link" type="url" inputmode="url" autocomplete="off" placeholder="youtube.com/shorts/…"><button id="link-go">Check</button></div>
+      </form>
     </div>
   </section>
 
@@ -243,7 +257,7 @@
   </section>
 </main>
 
-<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it. Results are saved in this browser only.</footer>
+<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it. Shorts links play through YouTube. Results are saved in this browser only.</footer>
 <div id="tip" hidden></div>
 
 <script>
@@ -271,7 +285,9 @@ const el = (tag, className, text) => {
 };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const limits = { upload_mb: 50, video_seconds: 180 };
-let videoUrl = null, busy = false, duration = 0, lastFile = null;
+// A reel is { file } for an upload or { short, seconds } for a YouTube Short, where short is its ID.
+let videoUrl = null, busy = false, duration = 0, lastReel = null;
+let player = null;  // YouTube's player, while a Short is on screen
 
 // Wakes a sleeping server while the visitor picks a file, and fetches the real limits.
 fetch(`${BACKEND_URL}/health`).then((r) => r.json()).then((health) => {
@@ -334,26 +350,143 @@ function choose(file) {
     return setStatus(`That file is too big. The limit is ${limits.upload_mb} MB.`, true);
   }
   setStatus("");
-  if (videoUrl) URL.revokeObjectURL(videoUrl);
+  clearFrame();
   videoUrl = URL.createObjectURL(file);
   const video = $("video");
   video.hidden = false;
   video.src = videoUrl;
-  $("empty").hidden = true;
-  $("frame").classList.add("has-video");
-  $("frame").removeAttribute("role");
-  $("frame").removeAttribute("tabindex");
   // Check the length in the browser first, then send it off.
   const go = () => {
     if (video.duration > limits.video_seconds + 1) {
       setStatus(`That video is too long. The limit is ${limits.video_seconds} seconds.`, true);
     } else {
-      check(file);
+      check({ file });
     }
   };
   video.addEventListener("loadedmetadata", go, { once: true });
   video.addEventListener("error", () => { video.hidden = true; go(); }, { once: true });  // some phone formats only play on phones
 }
+
+// Gets the frame ready for a new reel.
+function clearFrame() {
+  if (videoUrl) URL.revokeObjectURL(videoUrl);
+  videoUrl = null;
+  if (player) player.destroy();
+  player = null;
+  $("video").hidden = true;
+  $("video").removeAttribute("src");
+  showEmpty(false);
+}
+
+function showEmpty(empty) {
+  $("empty").hidden = !empty;
+  $("frame").classList.toggle("has-video", !empty);
+  const button = { role: "button", tabindex: "0", "aria-label": "Choose a reel to check" };
+  for (const [name, value] of Object.entries(button)) {
+    if (empty) $("frame").setAttribute(name, value); else $("frame").removeAttribute(name);
+  }
+}
+
+function shortId(link) {
+  const match = link.trim().match(/^(?:https?:\/\/)?(?:(?:www\.|m\.)?youtube\.com\/(?:shorts\/|watch\?(?:.*&)?v=)|youtu\.be\/)([\w-]{11})(?![\w-])/);
+  return match && match[1];
+}
+
+// Loads YouTube's player code the first time someone uses a link.
+let youtubeReady = null;
+function loadYouTube() {
+  youtubeReady ??= new Promise((resolve, reject) => {
+    window.onYouTubeIframeAPIReady = resolve;
+    const script = el("script");
+    script.src = "https://www.youtube.com/iframe_api";
+    script.onerror = () => { youtubeReady = null; script.remove(); reject(new Error("blocked")); };
+    document.head.append(script);
+  });
+  return youtubeReady;
+}
+
+const LINK_PROBLEMS = {
+  100: "That Short is private or was removed.",
+  101: "YouTube won't play that Short here. It may be gone, or its owner may block other sites.",
+};
+LINK_PROBLEMS[150] = LINK_PROBLEMS[101];
+
+// Shows the Short and answers with its length in seconds. YouTube's player only knows the length
+// once it is playing, so this plays it muted for a moment, then pauses and rewinds.
+function openShort(id) {
+  return new Promise((resolve, reject) => {
+    const giveUp = () => reject(new Error("YouTube's player didn't load. Try again, or upload the video file."));
+    const loading = setTimeout(giveUp, 15000);
+    loadYouTube().then(() => {
+      clearFrame();
+      const box = el("div");
+      $("frame").append(box);
+      const opened = player = new YT.Player(box, {
+        host: "https://www.youtube-nocookie.com", videoId: id,
+        playerVars: { playsinline: 1, rel: 0 },
+        events: {
+          onReady: () => {
+            clearTimeout(loading);
+            opened.mute();
+            opened.playVideo();
+            // Some phones never start a video by themselves.
+            const hint = setTimeout(() => setStatus("Press play on the video to start the check."), 6000);
+            const tooLong = setTimeout(giveUp, 60000);
+            const poll = setInterval(() => {
+              const seconds = player === opened && opened.getDuration();
+              if (player === opened && !seconds) return;
+              [hint, tooLong].forEach(clearTimeout);
+              clearInterval(poll);
+              if (!seconds) return;  // another reel took its place
+              opened.pauseVideo();
+              opened.seekTo(0, true);
+              opened.unMute();
+              resolve(seconds);
+            }, 100);
+          },
+          onError: (e) => reject(new Error(LINK_PROBLEMS[e.data] || "YouTube couldn't play that Short. Upload the video file instead.")),
+        },
+      });
+    }).catch(giveUp);
+  });
+}
+
+async function chooseLink(link) {
+  if (busy) return;
+  const id = shortId(link);
+  if (!id) {
+    const text = /instagram|tiktok/i.test(link)
+      ? "We can't open Instagram or TikTok links. Download the reel and upload the file."
+      : "That isn't a YouTube Shorts link. It should look like youtube.com/shorts/…";
+    return setStatus(text, true);
+  }
+  const method = document.querySelector(".methods :checked").value;
+  if (method !== "direct") {
+    return setStatus(`${METHODS[method]} needs the video file. Upload the reel, or switch to Direct.`, true);
+  }
+  setStatus("");
+  $("timeline-section").hidden = true;
+  $("again").hidden = true;
+  $("filename").textContent = `youtube.com/shorts/${id}`;
+  setBusy(true);
+  let seconds;
+  try {
+    seconds = await openShort(id);
+  } catch (error) {
+    clearFrame();
+    showEmpty(true);
+    setBusy(false);
+    return fail(error.message);
+  }
+  if (seconds > limits.video_seconds + 1) {
+    setBusy(false);
+    return fail(`That video is too long. The limit is ${limits.video_seconds} seconds.`);
+  }
+  $("link").value = "";
+  check({ short: id, seconds });
+}
+
+$("link-form").addEventListener("submit", (e) => { e.preventDefault(); chooseLink($("link").value); });
 
 $("file").addEventListener("change", (e) => { choose(e.target.files[0]); e.target.value = ""; });
 $("frame").addEventListener("click", () => { if (!$("frame").classList.contains("has-video")) $("file").click(); });
@@ -383,7 +516,7 @@ function errorMessage(status, detail) {
 
 function setBusy(on) {
   busy = on;
-  $("file").disabled = on;
+  for (const id of ["file", "link", "link-go"]) $(id).disabled = on;
   $("pick").classList.toggle("busy", on);
   $("meter").hidden = !on;
   for (const input of document.querySelectorAll(".methods input")) input.disabled = on;
@@ -394,7 +527,8 @@ function setBusy(on) {
 const SAVED = "reelcheck-results";
 const MAX_SAVED = 50;
 
-async function savedKey(file, method) {
+async function savedKey({ file, short }, method) {
+  if (short) return `${method}-youtube-${short}`;
   try {
     const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     return `${method}-${[...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -414,13 +548,18 @@ function save(key, data) {
   try { localStorage.setItem(SAVED, JSON.stringify(Object.fromEntries(newest))); } catch { /* storage is full or off */ }
 }
 
-$("again").addEventListener("click", () => { if (lastFile && !busy) check(lastFile, true); });
+$("again").addEventListener("click", () => { if (lastReel && !busy) check(lastReel, true); });
 
 // Sends the reel to the server. Always answers with { data } or { problem }, never an error.
-async function ask(file, method, signal) {
+async function ask(reel, method, signal) {
   const body = new FormData();
   body.append("method", method);
-  body.append("file", file);
+  if (reel.short) {
+    body.append("link", `https://www.youtube.com/shorts/${reel.short}`);
+    body.append("seconds", reel.seconds);
+  } else {
+    body.append("file", reel.file);
+  }
   try {
     const response = await fetch(`${BACKEND_URL}/analyze`, { method: "POST", body, signal });
     const data = await response.json().catch(() => ({}));
@@ -432,13 +571,16 @@ async function ask(file, method, signal) {
 
 // A small, fast model gives a quick look while the careful model works. The careful scores
 // then replace the quick ones, and only the careful ones are saved.
-async function check(file, fresh = false) {
+async function check(reel, fresh = false) {
   const method = document.querySelector(".methods :checked").value;
-  lastFile = file;
+  if (reel.short && method !== "direct") {  // "Check it again" after switching methods
+    return setStatus(`${METHODS[method]} needs the video file. Upload the reel, or switch to Direct.`, true);
+  }
+  lastReel = reel;
   setBusy(true);
   setStatus("");
   $("again").hidden = true;
-  const key = await savedKey(file, method);
+  const key = await savedKey(reel, method);
   const saved = key && !fresh && readSaved()[key];
   if (saved) {
     setBusy(false);
@@ -458,12 +600,12 @@ async function check(file, fresh = false) {
   $("pick-text").textContent = "Checking…";
 
   const quickLook = method === "text" ? null
-    : ask(file, "quick", AbortSignal.timeout(QUICK_GIVE_UP_MS)).then(({ data }) => {
+    : ask(reel, "quick", AbortSignal.timeout(QUICK_GIVE_UP_MS)).then(({ data }) => {
       if (!data || finished) return;  // too late, the careful scores are already up
       quick = data;
       show(quick, "careful check still running");
     });
-  const { data, problem } = await ask(file, method, AbortSignal.timeout(GIVE_UP_MS));
+  const { data, problem } = await ask(reel, method, AbortSignal.timeout(GIVE_UP_MS));
   if (data) {
     finished = true;
     save(key, data);
@@ -567,22 +709,31 @@ function showTip(mark, e) {
 function seek(seconds) {
   $("tip").hidden = true;
   const video = $("video");
-  if (video.hidden) return;
-  video.currentTime = seconds;
-  video.play().catch(() => {});
-  if (video.getBoundingClientRect().top < 0 || video.getBoundingClientRect().bottom > innerHeight) {
-    video.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (player) {
+    player.seekTo(seconds, true);
+    player.playVideo();
+  } else if (!video.hidden) {
+    video.currentTime = seconds;
+    video.play().catch(() => {});
+  } else {
+    return;
+  }
+  const box = $("frame").getBoundingClientRect();
+  if (box.top < 0 || box.bottom > innerHeight) {
+    $("frame").scrollIntoView({ block: "center", behavior: "smooth" });
   }
 }
 
 function movePlayhead() {
   const video = $("video");
-  const at = duration ? Math.min(100, (video.currentTime / duration) * 100) : 0;
+  const time = player?.getCurrentTime?.() ?? video.currentTime;
+  const at = duration ? Math.min(100, (time / duration) * 100) : 0;
   for (const line of document.querySelectorAll(".playhead")) {
-    line.hidden = video.hidden;
+    line.hidden = video.hidden && !player;
     line.style.left = `${at}%`;
   }
 }
+setInterval(() => { if (player) movePlayhead(); }, 250);  // YouTube's player has no timeupdate event
 $("video").addEventListener("timeupdate", movePlayhead);
 addEventListener("scroll", () => { $("tip").hidden = true; }, { passive: true });
 $("video").addEventListener("seeking", movePlayhead);

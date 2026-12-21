@@ -11,6 +11,9 @@ We built two methods and compare both against human labels:
 
 Website: https://o-taco.github.io/reelcheck
 
+On the website you can upload a video or paste a YouTube Shorts link. Instagram and TikTok links don't work,
+so download those reels first. Links use the Direct method.
+
 ## Setup (Windows, PowerShell)
 
 You need Python 3.12 and ffmpeg (`winget install Gyan.FFmpeg`, then reopen the terminal).

@@ -14,6 +14,7 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 
 - `backend/rubric.py`: the shared contract. Categories, prompt text, `validate_result`, `score_vector`.
 - `backend/video.py`: ffprobe helper and allowed file types.
+- `backend/youtube.py`: reads YouTube Shorts links and asks YouTube whether they really are Shorts.
 - `backend/app.py`: FastAPI. Runs on Render's free plan (Docker, root directory `backend`), holds the API key.
 - `backend/compare.py`: kappa, F1, MAE. No sklearn, on purpose.
 - `backend/measure.py` + `direct_mllm.py --grounded`: the **GROUNDED** method. ffmpeg measures cuts, loudness
@@ -62,6 +63,10 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - The website sends each reel twice at once: `method=quick` (`DIRECT_QUICK_MODEL`, a small model, seconds) and
   the careful check, whose scores replace the quick ones. Quick scores are never saved, and have their own
   daily count. It thinks (medium) only on reels of 15 s or more. QUICK is a website feature, not a research method.
+- Pasted YouTube Shorts links go to Gemini as links (`analyze_short`), so nothing is downloaded. Website only,
+  and only for DIRECT and the quick look: GROUNDED and TEXT need the file. The page's YouTube player gives the
+  length, which it only knows once playing, so the page plays the Short muted for a moment. Normal YouTube videos
+  are refused, because Gemini may bill the sound of a whole long video even when asked for a clip.
 - google-genai uses `httpx2`, not `httpx`. Catch `httpx2` errors, or dropped connections go unnoticed.
 - Gemini's request limit is 20 MB after base64, so files over 14 MB go through the Files API.
 - `temperature=0` is deprecated and may be ignored by newer Gemini models. Measure repeatability

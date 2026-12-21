@@ -28,6 +28,7 @@ import measure
 from rubric import (CATEGORY_IDS, OUTPUT_FORMAT, SCORING_RULES, rubric_text,
                     score_vector, validate_result)
 from video import MIME_TYPES, BadVideo, probe_duration
+from youtube import watch_url
 
 SYSTEM_PROMPT = f"""\
 You rate persuasion and bias techniques in short-form videos. Watch the whole reel and
@@ -150,6 +151,11 @@ def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False
         return _analyze(path, silent, mime, duration, client, audio, fallback, grounded, model, thinking)
 
 
+def analyze_short(video_id, seconds, client=None, fallback=None, model=None, thinking=None):
+    """DIRECT for a YouTube Short: Google opens the link, so there is no file. Website only."""
+    return _analyze(Path(video_id), None, None, seconds, client, True, fallback, False, model, thinking)
+
+
 def _without_audio(path, folder):
     """A copy of the video with the sound track removed (the picture is not re-encoded)."""
     silent = folder / f"silent{path.suffix.lower()}"
@@ -161,6 +167,7 @@ def _without_audio(path, folder):
 
 
 def _analyze(original, path, mime, duration, client, audio, fallback, grounded, model, thinking):
+    """path is the file to send, or None for a YouTube Short (then original is its ID)."""
     cfg = settings()
     cfg["thinking"] = thinking or cfg["thinking"]
     model = model or cfg["model"]
@@ -175,7 +182,9 @@ def _analyze(original, path, mime, duration, client, audio, fallback, grounded, 
         prompt += "\n\n" + measure.as_prompt(found)
         steps.append(("measuring", time.monotonic() - started))
     upload_started = time.monotonic()
-    if path.stat().st_size <= cfg["inline_max_bytes"]:
+    if path is None:
+        source = {"file_data": types.FileData(file_uri=watch_url(original.name))}
+    elif path.stat().st_size <= cfg["inline_max_bytes"]:
         source = {"inline_data": types.Blob(data=path.read_bytes(), mime_type=mime)}
     else:
         uploaded = _upload(client, path, mime)
@@ -224,7 +233,8 @@ def _analyze(original, path, mime, duration, client, audio, fallback, grounded, 
     seconds = time.monotonic() - started
     _log(f"{original.name}: {seconds:.0f}s total, "
          + ", ".join(f"{step} {took:.0f}s" for step, took in steps)
-         + f"; {path.stat().st_size / 1e6:.1f} MB, {tokens['input']:,} tokens in, "
+         + (f"; {path.stat().st_size / 1e6:.1f} MB, " if path else "; YouTube link, ")
+         + f"{tokens['input']:,} tokens in, "
          + f"{tokens['thinking']:,} thinking, {tokens['output']:,} out")
     return {
         "reel": original.stem,

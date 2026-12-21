@@ -12,9 +12,10 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from direct_mllm import ModelBusy, ModelError, analyze_direct
+from direct_mllm import ModelBusy, ModelError, analyze_direct, analyze_short
 from text_method import analyze_text
 from video import MIME_TYPES, BadVideo, probe_duration
+from youtube import check_is_short, short_id
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 log = logging.getLogger("uvicorn.error")
@@ -138,9 +139,15 @@ def health(request: Request):
 
 
 @app.post("/analyze")
-def analyze(request: Request, file: UploadFile = File(),
+def analyze(request: Request, file: UploadFile | None = File(None),
+            link: str = Form(""), seconds: float = Form(0),
             method: Literal["direct", "grounded", "text", "quick"] = Form("direct")):
+    """Takes a video file, or a YouTube Shorts link and its length in seconds."""
     # A plain def: FastAPI runs it in a thread, so slow model calls don't block others.
+    if link:
+        return analyze_link(request, link, seconds, method)
+    if file is None:
+        raise HTTPException(400, "Pick a video first.")
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in MIME_TYPES:
         raise HTTPException(400, f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
@@ -159,32 +166,58 @@ def analyze(request: Request, file: UploadFile = File(),
         if duration > MAX_VIDEO_SECONDS:
             raise HTTPException(400, f"This video is {duration:.0f} seconds long. "
                                      f"The limit is {MAX_VIDEO_SECONDS:g} seconds.")
-        ip = client_ip(request)
-        if method == "quick":  # the page sends this next to the careful check of the same reel,
-            ip += " quick"     # so it has its own count and a reel still costs only one
-        if not daily_limit.take(ip):
-            raise HTTPException(429, f"You have used all {REELS_PER_IP_PER_DAY} reels for today. "
-                                     "Come back tomorrow.")
-        try:
-            if method == "text":
-                result = analyze_text(path)
-            elif method == "quick":
-                thinking = "medium" if duration >= QUICK_THINKS_FROM_SECONDS else None
-                result = {**analyze_direct(path, model=QUICK_MODEL, thinking=thinking), "method": "quick"}
-            else:
-                result = analyze_direct(path, fallback=FALLBACK_MODEL, grounded=method == "grounded")
-        except BadVideo as error:  # ffmpeg could not measure it, so Gemini was never asked
+        return score(request, method, duration, analyze_direct, path)
+
+
+def analyze_link(request, link, seconds, method):
+    if method not in ("direct", "quick"):
+        raise HTTPException(400, f"The {method} method needs the video file. "
+                                 "Upload the reel, or switch to Direct.")
+    # The length comes from the page's YouTube player. A wrong one only spoils the sender's own
+    # result: check_is_short is what keeps long videos out.
+    if not 0 < seconds <= MAX_VIDEO_SECONDS + 1:
+        raise HTTPException(400, f"That Short is too long. The limit is {MAX_VIDEO_SECONDS:g} seconds.")
+    try:
+        video_id = short_id(link)
+        check_is_short(video_id)
+    except BadVideo as error:
+        raise HTTPException(400, str(error)) from error
+    return score(request, method, seconds, analyze_short, video_id, seconds)
+
+
+def score(request, method, duration, direct, *video):
+    """Count the reel, run the method and turn problems into answers visitors understand.
+
+    direct is analyze_direct for a file or analyze_short for a link, and video is what it takes.
+    """
+    ip = client_ip(request)
+    if method == "quick":  # the page sends this next to the careful check of the same reel,
+        ip += " quick"     # so it has its own count and a reel still costs only one
+    if not daily_limit.take(ip):
+        raise HTTPException(429, f"You have used all {REELS_PER_IP_PER_DAY} reels for today. "
+                                 "Come back tomorrow.")
+    try:
+        if method == "text":
+            result = analyze_text(*video)
+        elif method == "quick":
+            thinking = "medium" if duration >= QUICK_THINKS_FROM_SECONDS else None
+            result = {**direct(*video, model=QUICK_MODEL, thinking=thinking), "method": "quick"}
+        elif method == "grounded":
+            result = direct(*video, fallback=FALLBACK_MODEL, grounded=True)
+        else:
+            result = direct(*video, fallback=FALLBACK_MODEL)
+    except BadVideo as error:  # ffmpeg could not measure it, so Gemini was never asked
+        daily_limit.give_back(ip)
+        raise HTTPException(400, str(error)) from error
+    except NotImplementedError as error:
+        daily_limit.give_back(ip)
+        raise HTTPException(501, f"The {method} method isn't built yet.") from error
+    except ModelError as error:
+        if isinstance(error, ModelBusy):  # not the visitor's fault, so it doesn't count
             daily_limit.give_back(ip)
-            raise HTTPException(400, str(error)) from error
-        except NotImplementedError as error:
-            daily_limit.give_back(ip)
-            raise HTTPException(501, f"The {method} method isn't built yet.") from error
-        except ModelError as error:
-            if isinstance(error, ModelBusy):  # not the visitor's fault, so it doesn't count
-                daily_limit.give_back(ip)
-            log.error("Model error: %s", error)
-            raise HTTPException(502, str(error)) from error
-        except Exception as error:
-            log.exception("Analysis crashed")
-            raise HTTPException(500, "Something went wrong on our side.") from error
+        log.error("Model error: %s", error)
+        raise HTTPException(502, str(error)) from error
+    except Exception as error:
+        log.exception("Analysis crashed")
+        raise HTTPException(500, "Something went wrong on our side.") from error
     return {key: result[key] for key in PUBLIC_KEYS if key in result}
