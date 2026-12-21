@@ -24,6 +24,9 @@ MAX_VIDEO_SECONDS = float(os.getenv("MAX_VIDEO_SECONDS") or 180)
 REELS_PER_IP_PER_DAY = int(os.getenv("REELS_PER_IP_PER_DAY") or 30)
 FALLBACK_MODEL = os.getenv("DIRECT_FALLBACK_MODEL") or "gemini-3.6-flash"  # when the main one is busy
 QUICK_MODEL = os.getenv("DIRECT_QUICK_MODEL") or "gemini-3.5-flash-lite"  # small and fast, for the quick look
+# In a small test (3 reels), thinking helped the quick model notice sound in a 19 s reel, but made
+# it see techniques that weren't there in a 7 s one. It also adds a few seconds.
+QUICK_THINKS_FROM_SECONDS = 15
 MAX_UPLOAD_BYTES = int(MAX_UPLOAD_MB * 1_000_000)
 TOO_BIG = f"This file is too big. The limit is {MAX_UPLOAD_MB:g} MB."
 
@@ -166,7 +169,8 @@ def analyze(request: Request, file: UploadFile = File(),
             if method == "text":
                 result = analyze_text(path)
             elif method == "quick":
-                result = {**analyze_direct(path, model=QUICK_MODEL), "method": "quick"}
+                thinking = "medium" if duration >= QUICK_THINKS_FROM_SECONDS else None
+                result = {**analyze_direct(path, model=QUICK_MODEL, thinking=thinking), "method": "quick"}
             else:
                 result = analyze_direct(path, fallback=FALLBACK_MODEL, grounded=method == "grounded")
         except BadVideo as error:  # ffmpeg could not measure it, so Gemini was never asked

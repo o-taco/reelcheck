@@ -120,7 +120,8 @@ def with_retry(call, attempts=MAX_ATTEMPTS):
         time.sleep(wait)
 
 
-def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False, model=None):
+def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False, model=None,
+                   thinking=None):
     """Score one reel. Raises BadVideo or ModelError.
 
     audio=False is an experiment: the model gets the same prompt but a silent copy
@@ -132,7 +133,8 @@ def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False
     fallback is a second model to race when the main one is slow or busy. Only the website
     sets it: research runs must all use the same model, or the comparison is unfair.
 
-    model overrides DIRECT_MODEL. The website uses it for the quick look.
+    model and thinking override DIRECT_MODEL and DIRECT_THINKING. The website uses them for
+    the quick look.
     """
     if grounded and not audio:
         raise ValueError("--grounded describes the sound, so it can't be combined with --no-audio")
@@ -142,10 +144,10 @@ def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False
         raise BadVideo(f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
     duration = probe_duration(path)
     if audio:
-        return _analyze(path, path, mime, duration, client, audio, fallback, grounded, model)
+        return _analyze(path, path, mime, duration, client, audio, fallback, grounded, model, thinking)
     with tempfile.TemporaryDirectory() as folder:
         silent = _without_audio(path, Path(folder))
-        return _analyze(path, silent, mime, duration, client, audio, fallback, grounded, model)
+        return _analyze(path, silent, mime, duration, client, audio, fallback, grounded, model, thinking)
 
 
 def _without_audio(path, folder):
@@ -158,8 +160,9 @@ def _without_audio(path, folder):
     return silent
 
 
-def _analyze(original, path, mime, duration, client, audio, fallback, grounded, model):
+def _analyze(original, path, mime, duration, client, audio, fallback, grounded, model, thinking):
     cfg = settings()
+    cfg["thinking"] = thinking or cfg["thinking"]
     model = model or cfg["model"]
     client = client or make_client()
     started = time.monotonic()

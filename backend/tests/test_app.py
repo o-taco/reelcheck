@@ -140,3 +140,13 @@ def test_busy_quick_model_never_wakes_the_backup(web, reel, gemini):
     assert send(web, reel.read_bytes(), method="quick").status_code == 502
     assert {r["model"] for r in gemini.requests} == {"gemini-3.5-flash-lite"}
     assert sum(api.daily_limit.used.values()) == 0
+
+
+@pytest.mark.parametrize("seconds, thinks", [(14.9, False), (15, True)])
+def test_quick_thinks_only_on_longer_reels(web, reel, gemini, monkeypatch, seconds, thinks):
+    monkeypatch.setattr(api, "probe_duration", lambda path: seconds)
+    assert send(web, reel.read_bytes(), method="quick").status_code == 200
+    thinking = gemini.requests[0]["config"].thinking_config
+    assert (thinking is not None and thinking.thinking_level.value == "MEDIUM") is thinks
+    send(web, reel.read_bytes())
+    assert gemini.requests[1]["config"].thinking_config is None  # the careful check is unchanged
