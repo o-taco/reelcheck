@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-import httpx
+import httpx2  # the web library google-genai uses, so its errors are the ones to catch
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
@@ -110,7 +110,7 @@ def with_retry(call, attempts=MAX_ATTEMPTS):
             problem = error
             message = ("The model is over its rate limit or quota. Try again later." if code == 429
                        else "Google's AI is overloaded right now. Try again in a few minutes.")
-        except httpx.TransportError as error:
+        except httpx2.TransportError as error:
             problem, message = error, "Could not reach the model. Try again later."
         if attempt == attempts:
             _log(f"Giving up after {attempt} attempts: {problem}")
@@ -120,7 +120,7 @@ def with_retry(call, attempts=MAX_ATTEMPTS):
         time.sleep(wait)
 
 
-def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False):
+def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False, model=None):
     """Score one reel. Raises BadVideo or ModelError.
 
     audio=False is an experiment: the model gets the same prompt but a silent copy
@@ -131,6 +131,8 @@ def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False
 
     fallback is a second model to race when the main one is slow or busy. Only the website
     sets it: research runs must all use the same model, or the comparison is unfair.
+
+    model overrides DIRECT_MODEL. The website uses it for the quick look.
     """
     if grounded and not audio:
         raise ValueError("--grounded describes the sound, so it can't be combined with --no-audio")
@@ -140,10 +142,10 @@ def analyze_direct(video, client=None, audio=True, fallback=None, grounded=False
         raise BadVideo(f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
     duration = probe_duration(path)
     if audio:
-        return _analyze(path, path, mime, duration, client, audio, fallback, grounded)
+        return _analyze(path, path, mime, duration, client, audio, fallback, grounded, model)
     with tempfile.TemporaryDirectory() as folder:
         silent = _without_audio(path, Path(folder))
-        return _analyze(path, silent, mime, duration, client, audio, fallback, grounded)
+        return _analyze(path, silent, mime, duration, client, audio, fallback, grounded, model)
 
 
 def _without_audio(path, folder):
@@ -156,9 +158,9 @@ def _without_audio(path, folder):
     return silent
 
 
-def _analyze(original, path, mime, duration, client, audio, fallback, grounded):
+def _analyze(original, path, mime, duration, client, audio, fallback, grounded, model):
     cfg = settings()
-    model = cfg["model"]
+    model = model or cfg["model"]
     client = client or make_client()
     started = time.monotonic()
 

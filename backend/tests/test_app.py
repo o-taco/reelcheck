@@ -123,3 +123,20 @@ def test_failed_measuring_400_does_not_use_up_the_limit(web, reel, gemini, monke
     response = send(web, reel.read_bytes(), method="grounded")
     assert response.status_code == 400 and "Direct" in response.json()["detail"]
     assert gemini.requests == [] and sum(api.daily_limit.used.values()) == 0
+
+
+def test_quick_uses_the_small_model_and_its_own_count(web, reel, gemini, monkeypatch):
+    monkeypatch.setattr(api, "REELS_PER_IP_PER_DAY", 1)
+    content = reel.read_bytes()
+    quick = send(web, content, method="quick")
+    assert quick.status_code == 200 and quick.json()["method"] == "quick"
+    assert gemini.requests[0]["model"] == quick.json()["model"] == "gemini-3.5-flash-lite"
+    assert send(web, content).status_code == 200  # the careful check still fits in the limit
+    assert send(web, content, method="quick").status_code == 429
+
+
+def test_busy_quick_model_never_wakes_the_backup(web, reel, gemini):
+    gemini.answers = [errors.ServerError(503, {"error": {"message": "high demand"}})]
+    assert send(web, reel.read_bytes(), method="quick").status_code == 502
+    assert {r["model"] for r in gemini.requests} == {"gemini-3.5-flash-lite"}
+    assert sum(api.daily_limit.used.values()) == 0

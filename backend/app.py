@@ -23,6 +23,7 @@ MAX_UPLOAD_MB = float(os.getenv("MAX_UPLOAD_MB") or 50)
 MAX_VIDEO_SECONDS = float(os.getenv("MAX_VIDEO_SECONDS") or 180)
 REELS_PER_IP_PER_DAY = int(os.getenv("REELS_PER_IP_PER_DAY") or 30)
 FALLBACK_MODEL = os.getenv("DIRECT_FALLBACK_MODEL") or "gemini-3.6-flash"  # when the main one is busy
+QUICK_MODEL = os.getenv("DIRECT_QUICK_MODEL") or "gemini-3.5-flash-lite"  # small and fast, for the quick look
 MAX_UPLOAD_BYTES = int(MAX_UPLOAD_MB * 1_000_000)
 TOO_BIG = f"This file is too big. The limit is {MAX_UPLOAD_MB:g} MB."
 
@@ -135,7 +136,7 @@ def health(request: Request):
 
 @app.post("/analyze")
 def analyze(request: Request, file: UploadFile = File(),
-            method: Literal["direct", "grounded", "text"] = Form("direct")):
+            method: Literal["direct", "grounded", "text", "quick"] = Form("direct")):
     # A plain def: FastAPI runs it in a thread, so slow model calls don't block others.
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in MIME_TYPES:
@@ -156,12 +157,16 @@ def analyze(request: Request, file: UploadFile = File(),
             raise HTTPException(400, f"This video is {duration:.0f} seconds long. "
                                      f"The limit is {MAX_VIDEO_SECONDS:g} seconds.")
         ip = client_ip(request)
+        if method == "quick":  # the page sends this next to the careful check of the same reel,
+            ip += " quick"     # so it has its own count and a reel still costs only one
         if not daily_limit.take(ip):
             raise HTTPException(429, f"You have used all {REELS_PER_IP_PER_DAY} reels for today. "
                                      "Come back tomorrow.")
         try:
             if method == "text":
                 result = analyze_text(path)
+            elif method == "quick":
+                result = {**analyze_direct(path, model=QUICK_MODEL), "method": "quick"}
             else:
                 result = analyze_direct(path, fallback=FALLBACK_MODEL, grounded=method == "grounded")
         except BadVideo as error:  # ffmpeg could not measure it, so Gemini was never asked

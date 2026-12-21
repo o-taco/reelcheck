@@ -258,6 +258,7 @@ const CHANNELS = { transcript: "Words", audio: "Sound", visual: "Visuals" };
 const LEVELS = ["None", "Mild", "Clear", "Heavy"];
 const EXAMPLE = { selective_edits: 1, loaded_words: 3, emotional_cues: 2, exaggeration: 0 };
 const GIVE_UP_MS = 5 * 60 * 1000;
+const QUICK_GIVE_UP_MS = 90 * 1000;
 const NOTE = "Drop in a reel to see which persuasion techniques it uses, and where.";
 const WAKING = "Can't reach the server. It may be waking up, so wait a minute and try again.";
 
@@ -415,6 +416,22 @@ function save(key, data) {
 
 $("again").addEventListener("click", () => { if (lastFile && !busy) check(lastFile, true); });
 
+// Sends the reel to the server. Always answers with { data } or { problem }, never an error.
+async function ask(file, method, signal) {
+  const body = new FormData();
+  body.append("method", method);
+  body.append("file", file);
+  try {
+    const response = await fetch(`${BACKEND_URL}/analyze`, { method: "POST", body, signal });
+    const data = await response.json().catch(() => ({}));
+    return response.ok && data.scores ? { data } : { problem: errorMessage(response.status, data.detail) };
+  } catch (error) {
+    return { problem: error.name === "TimeoutError" ? "This took too long, so we stopped. Try again." : WAKING };
+  }
+}
+
+// A small, fast model gives a quick look while the careful model works. The careful scores
+// then replace the quick ones, and only the careful ones are saved.
 async function check(file, fresh = false) {
   const method = document.querySelector(".methods :checked").value;
   lastFile = file;
@@ -430,32 +447,40 @@ async function check(file, fresh = false) {
   }
   $("timeline-section").hidden = true;
   $("note").hidden = true;
-  fillCard(null, "waiting", "Usually 10 to 60 seconds");
+  fillCard(null, "waiting", method === "text" ? "Usually 10 to 60 seconds" : "Quick look first, then a careful check");
   const started = Date.now();
+  let quick = null, finished = false;
   const timer = setInterval(() => {
     const seconds = Math.round((Date.now() - started) / 1000);
     $("pick-text").textContent = `Checking… ${seconds}s`;
-    if (seconds === 60) $("card-meta").textContent = "Still working, can take a few minutes";
+    if (seconds === 60 && !quick) $("card-meta").textContent = "Still working, can take a few minutes";
   }, 1000);
   $("pick-text").textContent = "Checking…";
 
-  const body = new FormData();
-  body.append("method", method);
-  body.append("file", file);
-  try {
-    const response = await fetch(`${BACKEND_URL}/analyze`, {
-      method: "POST", body, signal: AbortSignal.timeout(GIVE_UP_MS),
+  const quickLook = method === "text" ? null
+    : ask(file, "quick", AbortSignal.timeout(QUICK_GIVE_UP_MS)).then(({ data }) => {
+      if (!data || finished) return;  // too late, the careful scores are already up
+      quick = data;
+      show(quick, "careful check still running");
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.scores) fail(errorMessage(response.status, data.detail));
-    else { save(key, data); show(data); }
-  } catch (error) {
-    fail(error.name === "TimeoutError" ? "This took too long, so we stopped. Try again." : WAKING);
-  } finally {
-    clearInterval(timer);
-    setBusy(false);
-    $("pick-text").textContent = "Check another reel";
+  const { data, problem } = await ask(file, method, AbortSignal.timeout(GIVE_UP_MS));
+  if (data) {
+    finished = true;
+    save(key, data);
+    show(data, "", Boolean(quick));
+  } else {
+    await quickLook;  // the quick look may still come through
+    if (quick) {
+      show(quick, "careful check didn't finish", true);
+      setStatus(`These are the quick scores. The careful check didn't finish: ${problem}`, true);
+      $("again").hidden = false;
+    } else {
+      fail(problem);
+    }
   }
+  clearInterval(timer);
+  setBusy(false);
+  $("pick-text").textContent = "Check another reel";
 }
 
 function fail(message) {
@@ -465,13 +490,16 @@ function fail(message) {
   $("note").hidden = false;
 }
 
-function show(data) {
+// `stage` says how far the careful check is. `replacing` = scores are already on screen, so stay calm.
+function show(data, stage = "", replacing = false) {
+  $("tip").hidden = true;  // it may point at a moment that is about to be replaced
   duration = data.duration;
   setStatus("");
   const finished = data.saved_at
     ? `saved ${new Date(data.saved_at).toLocaleDateString("en", { month: "short", day: "numeric" })}`
     : `${Math.round(data.seconds)} s`;
-  fillCard(data.scores, "landed", `${METHODS[data.method]} method · ${data.model} · ${finished}`);
+  const label = data.method === "quick" ? "Quick look" : `${METHODS[data.method]} method`;
+  fillCard(data.scores, replacing ? "updated" : "landed", `${label} · ${data.model} · ${stage || finished}`);
   $("again").hidden = !data.saved_at;
   $("note").hidden = false;
   $("note").textContent = data.summary || "";
@@ -496,7 +524,7 @@ function show(data) {
     return item;
   }));
   movePlayhead();
-  $("card").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  if (!replacing) $("card").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 const when = (e) => Math.floor(e.end) > Math.floor(e.start) ? `${clock(e.start)}–${clock(e.end)}` : clock(e.start);

@@ -59,6 +59,10 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
   (how long the upload and each model took) to stderr, which shows in Render's Logs tab.
 - Gemini is often overloaded and can take a minute to say so (503). After 15 s the website also asks
   `DIRECT_FALLBACK_MODEL` and uses the first answer (`_race`). The command line never does, so research results all come from one model. Rerun the command to fill in failed reels.
+- The website sends each reel twice at once: `method=quick` (`DIRECT_QUICK_MODEL`, a small model, seconds) and
+  the careful check, whose scores replace the quick ones. Quick scores are never saved, and have their own
+  daily count. QUICK is a website feature, not a research method.
+- google-genai uses `httpx2`, not `httpx`. Catch `httpx2` errors, or dropped connections go unnoticed.
 - Gemini's request limit is 20 MB after base64, so files over 14 MB go through the Files API.
 - `temperature=0` is deprecated and may be ignored by newer Gemini models. Measure repeatability
   with `--runs` and `--consistency`.

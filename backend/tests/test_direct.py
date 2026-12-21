@@ -2,13 +2,14 @@ import json
 import shutil
 import threading
 
-import httpx
+import httpx2
 import pytest
 from conftest import GOOD_ANSWER, FakeGemini
-from google.genai import errors
+from google import genai
+from google.genai import errors, types
 
 import direct_mllm
-from direct_mllm import ModelError, analyze_direct, run_folder
+from direct_mllm import ModelBusy, ModelError, analyze_direct, run_folder
 from video import BadVideo
 
 
@@ -56,7 +57,8 @@ def test_upload_is_deleted_on_failure(reel, monkeypatch, client):
     assert client.deleted == ["files/abc"]
 
 
-@pytest.mark.parametrize("error", [api_error(429), api_error(503), httpx.ConnectError("down")])
+@pytest.mark.parametrize("error", [api_error(429), api_error(503), httpx2.ConnectError("down"),
+                                   httpx2.ReadTimeout("slow")])
 def test_temporary_errors_are_retried(reel, error):
     client = FakeGemini(error, error, json.dumps({"scores": dict.fromkeys(direct_mllm.CATEGORY_IDS, 0)}))
     assert analyze_direct(reel, client)["valid"]
@@ -140,6 +142,16 @@ def test_busy_model_switches_to_the_fallback(reel):
     assert [r["model"] for r in client.requests] == ["gemini-3.8-flash", "backup"]
     assert result["model"] == "backup"
     assert result["config_id"] == direct_mllm.config_id("backup", 4.0)
+
+
+def test_lost_connection_is_caught_with_the_real_library(reel, monkeypatch):
+    """Uses Google's real client on a closed local port, to notice if it changes its web library."""
+    monkeypatch.undo()  # the fixture blocks real clients; this one can only reach this computer
+    monkeypatch.setattr(direct_mllm.time, "sleep", lambda seconds: None)
+    client = genai.Client(api_key="fake-key", http_options=types.HttpOptions(
+        base_url="http://127.0.0.1:1", timeout=300))
+    with pytest.raises(ModelBusy, match="Could not reach"):
+        analyze_direct(reel, client)
 
 
 def slow_client(slow_model):
