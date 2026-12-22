@@ -293,17 +293,25 @@ const limits = { upload_mb: 50, video_seconds: 180 };
 // A reel is { file } for an upload or { short, seconds } for a YouTube Short, where short is its ID.
 let videoUrl = null, busy = false, duration = 0, lastReel = null;
 let player = null;  // YouTube's player, while a Short is on screen
-let localOn = false;  // the laptop with the local model is on (from /health)
+let localOn = false;  // the laptop with the local model is on (from /info)
 
 // Wakes a sleeping server while the visitor picks a file, and fetches the real limits.
-fetch(`${BACKEND_URL}/health`).then((r) => r.json()).then((health) => {
-  Object.assign(limits, health.limits);
-  localOn = Boolean(health.local);
-  $("local").classList.toggle("off", !localOn);
-  $("local").title = localOn ? "Gemma, an open model, on our laptop" : "Off right now: it only works while our laptop is on";
-  if (!busy) $("local").querySelector("input").disabled = !localOn;
-  $("limits").textContent = `MP4, MOV or WebM · up to ${limits.upload_mb} MB and ${limits.video_seconds} seconds`;
-}).catch(() => {});
+// While Local is off, asks again every 30 s for 10 minutes, in case the laptop comes on (or was slow to answer).
+let healthChecks = 0;
+function checkHealth() {
+  healthChecks += 1;
+  fetch(`${BACKEND_URL}/info`).then((r) => r.json()).then((health) => {  // not /health: ad blockers block that
+    Object.assign(limits, health.limits);
+    localOn = Boolean(health.local);
+    $("local").classList.toggle("off", !localOn);
+    $("local").title = localOn ? "Gemma, an open model, on our laptop" : "Off right now: it only works while our laptop is on";
+    if (!busy) $("local").querySelector("input").disabled = !localOn;
+    $("limits").textContent = `MP4, MOV or WebM · up to ${limits.upload_mb} MB and ${limits.video_seconds} seconds`;
+  }).catch(() => {}).finally(() => {
+    if (!localOn && healthChecks < 20) setTimeout(checkHealth, 30_000);
+  });
+}
+checkHealth();
 
 // "Uses heavy loaded words, clear emotional cues and mild selective edits. No exaggeration found."
 function describe(scores) {
@@ -561,7 +569,8 @@ function save(key, data) {
 $("again").addEventListener("click", () => { if (lastReel && !busy) check(lastReel, true); });
 
 // Sends the reel to the server. Always answers with { data } or { problem }, never an error.
-async function ask(reel, method, signal) {
+// Local answers in lines of JSON as it goes: {scores} first (handed to onScores), then {result} or {error}.
+async function ask(reel, method, signal, onScores = () => {}) {
   const body = new FormData();
   body.append("method", method);
   if (reel.short) {
@@ -572,6 +581,7 @@ async function ask(reel, method, signal) {
   }
   try {
     const response = await fetch(`${BACKEND_URL}/analyze`, { method: "POST", body, signal });
+    if (response.ok && response.headers.get("content-type")?.includes("ndjson")) return await readLines(response, onScores);
     const data = await response.json().catch(() => ({}));
     return response.ok && data.scores ? { data } : { problem: errorMessage(response.status, data.detail) };
   } catch (error) {
@@ -616,7 +626,12 @@ async function check(reel, fresh = false) {
       quick = data;
       show(quick, "careful check still running");
     });
-  const { data, problem } = await ask(reel, method, AbortSignal.timeout(GIVE_UP_MS));
+  const early = ({ scores, seconds, model }) => {  // Local's scores, while it still writes the evidence
+    if (finished) return;
+    quick = { method, scores, seconds, model, duration: $("video").duration || 0, evidence: [], summary: "" };
+    show(quick, "evidence still coming");
+  };
+  const { data, problem } = await ask(reel, method, AbortSignal.timeout(GIVE_UP_MS), early);
   if (data) {
     finished = true;
     save(key, data);
@@ -624,8 +639,10 @@ async function check(reel, fresh = false) {
   } else {
     await quickLook;  // the quick look may still come through
     if (quick) {
-      show(quick, "careful check didn't finish", true);
-      setStatus(`These are the quick scores. The careful check didn't finish: ${problem}`, true);
+      const local = quick.method === "local";
+      show(quick, local ? "evidence didn't finish" : "careful check didn't finish", true);
+      setStatus(local ? `The scores are in, but the evidence didn't finish: ${problem}`
+        : `These are the quick scores. The careful check didn't finish: ${problem}`, true);
       $("again").hidden = false;
     } else {
       fail(problem);
@@ -634,6 +651,24 @@ async function check(reel, fresh = false) {
   clearInterval(timer);
   setBusy(false);
   $("pick-text").textContent = "Check another reel";
+}
+
+async function readLines(response, onScores) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let waiting = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return { problem: "The local model stopped answering. Try again." };
+    waiting += value;
+    const lines = waiting.split("\n");
+    waiting = lines.pop();  // the last piece may be half a line
+    for (const line of lines.filter((l) => l.trim())) {
+      const item = JSON.parse(line);
+      if (item.scores) onScores(item);
+      if (item.result) return { data: item.result };
+      if (item.error) return { problem: errorMessage(item.error, item.detail) };
+    }
+  }
 }
 
 function fail(message) {

@@ -79,7 +79,7 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
   with `--runs` and `--consistency`.
 - The daily limit is kept in memory, so it resets when the server restarts. Render's free plan
   restarts it after every 15 idle minutes.
-- `GET /health` returns `your_ip`, the address the daily limit counts. If different visitors see the
+- `GET /health` (also `/info`, which the page uses because EasyPrivacy blocks `onrender.com/health`) returns `your_ip`, the address the daily limit counts. If different visitors see the
   same one, `client_ip()` needs fixing.
 - LOCAL on the laptop (60-frame reel): ffmpeg ~4 s, picture + sound encoder ~4 s, the 42 language layers only ~2 s,
   scores ~0.5 s, evidence up to ~8 s. So cutting layers or a smaller Gemma barely helps; fewer frames does.

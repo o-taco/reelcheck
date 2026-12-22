@@ -198,3 +198,10 @@ def test_tiles_have_their_own_config_and_detail(monkeypatch):
     monkeypatch.setenv("LOCAL_TILES", "3")
     with pytest.raises(ValueError):
         local_mllm.settings()
+
+
+def test_on_scores_hears_the_scores_before_the_evidence(reel, fake_model):
+    heard = []
+    local_mllm.analyze_local(reel, "http://fake", on_scores=lambda scores, seconds: heard.append((scores, fake_model.written)))
+    scores, written_so_far = heard[0]
+    assert scores == GOOD_ANSWER["scores"] and '"evidence"' not in written_so_far

@@ -257,7 +257,7 @@ def _is_ready(url):
         return False
 
 
-def analyze_local(video, url, grounded=False, scores_only=False, quick=False):
+def analyze_local(video, url, grounded=False, scores_only=False, quick=False, on_scores=None):
     """Score one reel with the model at url. Raises BadVideo or ModelError.
 
     grounded=True also gives the model the cuts, loudness jumps and silences that ffmpeg
@@ -268,6 +268,7 @@ def analyze_local(video, url, grounded=False, scores_only=False, quick=False):
     The prompt is the same either way, so the scores are too.
 
     quick=True is the quick look of --cascade: fewer frames (keyframes, see KEYFRAME_CODECS), scores only.
+    on_scores(scores, seconds) is called as soon as the scores are written (local_server.py sends them on).
     "confidence" is the probability the model gave each score it wrote.
     """
     scores_only = scores_only or quick
@@ -285,6 +286,8 @@ def analyze_local(video, url, grounded=False, scores_only=False, quick=False):
             scores = _first_scores(text)
             if scores:
                 early.update(scores=scores, seconds=time.monotonic() - started)
+                if on_scores:
+                    on_scores(scores, early["seconds"])
         return scores_only and bool(early)
 
     raw, used, thoughts, chances = _chat(url, {

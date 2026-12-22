@@ -6,9 +6,15 @@
 The website never talks to this directly. Render forwards a reel here only when a visitor picks
 "Local", and sends LOCAL_SECRET along. Anything without that password is refused, so the public
 address is no use to anyone else. One reel at a time: the laptop has one graphics card.
+
+The answer comes in lines of JSON, as it happens: {"scores": ..., "seconds": ...} as soon as Gemma has
+written the scores, then {"result": ...} at the end, or {"error": status, "detail": ...} if it failed.
 """
 import hmac
+import json
 import os
+import queue
+import shutil
 import sys
 import tempfile
 import threading
@@ -18,6 +24,7 @@ from pathlib import Path
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 
 import local_mllm
 from direct_mllm import ModelError
@@ -65,24 +72,47 @@ def analyze(file: UploadFile = File(...), authorization: str | None = Header(Non
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in MIME_TYPES:
         raise HTTPException(400, f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
-    if not one_at_a_time.acquire(timeout=WAIT_SECONDS):
-        raise HTTPException(503, "The local model is busy with another reel. Try again in a minute.")
+    folder = Path(tempfile.mkdtemp())
+    path = folder / f"reel{suffix}"
     try:
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / f"reel{suffix}"
-            with path.open("wb") as out:
-                while chunk := file.file.read(1024 * 1024):
-                    out.write(chunk)
-                    if out.tell() > MAX_UPLOAD_BYTES:
-                        raise HTTPException(413, "This file is too big.")
-            result = local_mllm.analyze_local(path, model["url"])
-    except BadVideo as error:
-        raise HTTPException(400, str(error)) from error
-    except ModelError as error:
-        raise HTTPException(502, str(error)) from error
-    finally:
-        one_at_a_time.release()
-    return {key: value for key, value in result.items() if key not in PRIVATE}
+        with path.open("wb") as out:
+            while chunk := file.file.read(1024 * 1024):
+                out.write(chunk)
+                if out.tell() > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, "This file is too big.")
+        if not one_at_a_time.acquire(timeout=WAIT_SECONDS):
+            raise HTTPException(503, "The local model is busy with another reel. Try again in a minute.")
+    except HTTPException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+    lines = queue.Queue()
+
+    def work():  # in its own thread, so the scores can be sent while Gemma writes the evidence
+        try:
+            result = local_mllm.analyze_local(
+                path, model["url"], on_scores=lambda scores, seconds: lines.put(
+                    {"scores": scores, "seconds": round(seconds, 2), "model": local_mllm.MODEL}))
+            lines.put({"result": {key: value for key, value in result.items() if key not in PRIVATE}})
+        except BadVideo as error:
+            lines.put({"error": 400, "detail": str(error)})
+        except ModelError as error:
+            lines.put({"error": 502, "detail": str(error)})
+        except Exception as error:
+            print(f"Crashed: {error!r}", flush=True)
+            lines.put({"error": 500, "detail": "The local model crashed on this reel."})
+        finally:
+            one_at_a_time.release()
+            shutil.rmtree(folder, ignore_errors=True)
+            lines.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def stream():
+        while (line := lines.get()) is not None:
+            yield json.dumps(line) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
 
 
 if __name__ == "__main__":

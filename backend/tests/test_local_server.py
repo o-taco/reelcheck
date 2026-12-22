@@ -1,4 +1,6 @@
 """LOCAL on the website: Render (app.py) forwards reels to the laptop (local_server.py). No model loads."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,12 +14,29 @@ RESULT = {**GOOD_ANSWER, "method": "local", "model": "gemma", "duration": 2.0, "
 
 
 class Answer:
-    def __init__(self, status, body):
-        self.status_code, self.body = status, body
-        self.headers = {"content-type": "application/json"}
+    """The laptop's answer: one JSON body (an error), or lines of JSON (status 200)."""
+    def __init__(self, status, body=None, lines=()):
+        self.status_code, self.body, self.lines, self.closed = status, body, lines, False
+        self.headers = {"content-type": "application/json" if body is not None else "application/x-ndjson"}
 
     def json(self):
         return self.body
+
+    def read(self):
+        pass
+
+    def iter_lines(self):
+        yield from (json.dumps(line) for line in self.lines)
+
+    def close(self):
+        self.closed = True
+
+
+SCORES = {"scores": GOOD_ANSWER["scores"], "seconds": 4.0, "model": "gemma"}
+
+
+def lines_of(response):
+    return [json.loads(line) for line in response.text.splitlines() if line.strip()]
 
 
 @pytest.fixture
@@ -31,14 +50,14 @@ def web(monkeypatch):
 @pytest.fixture
 def laptop(monkeypatch):
     """Stands in for the tunnel and the laptop. Set .answer, read .sent."""
-    fake = type("Laptop", (), {"answer": Answer(200, RESULT), "sent": []})()
+    fake = type("Laptop", (), {"answer": Answer(200, lines=[SCORES, {"result": RESULT}]), "sent": []})()
 
-    def post(url, files, headers, timeout):
-        fake.sent.append((url, headers))
-        return fake.answer
+    def open_laptop(path):
+        fake.sent.append(path.name)
+        return type("Client", (), {"close": lambda self: None})(), fake.answer
 
     monkeypatch.setattr(api, "LOCAL_URL", "https://laptop.example")
-    monkeypatch.setattr(api.httpx2, "post", post)
+    monkeypatch.setattr(api, "_open_laptop", open_laptop)
     monkeypatch.setattr(api.httpx2, "get", lambda url, headers, timeout: Answer(200, {"status": "ok"}))
     return fake
 
@@ -54,14 +73,37 @@ def test_local_is_off_without_a_laptop(web, reel):
     assert web.get("/health").json()["local"] is False
 
 
-def test_the_reel_goes_to_the_laptop_with_the_password(web, reel, laptop):
+def test_the_scores_come_first_then_the_result(web, reel, laptop):
     response = send(web, reel)
-    assert response.status_code == 200
-    body = response.json()
-    assert body["method"] == "local" and body["scores"] == GOOD_ANSWER["scores"]
-    assert "raw_output" not in body and "thoughts" not in body
-    assert laptop.sent == [("https://laptop.example/analyze", {"Authorization": "Bearer s3cret"})]
+    assert response.status_code == 200 and "ndjson" in response.headers["content-type"]
+    first, last = lines_of(response)
+    assert first == SCORES
+    assert last["result"]["method"] == "local" and last["result"]["scores"] == GOOD_ANSWER["scores"]
+    assert "raw_output" not in last["result"] and "thoughts" not in last["result"]
+    assert laptop.sent == ["reel.mp4"] and laptop.answer.closed
     assert web.get("/health").json()["local"] is True
+
+
+def test_the_password_goes_with_the_reel(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCAL_SECRET", "s3cret")
+    monkeypatch.setattr(api, "LOCAL_URL", "https://laptop.example")
+    sent = {}
+
+    def send_request(client, request, stream):
+        sent.update(url=str(request.url), password=request.headers["authorization"], stream=stream)
+        return Answer(200, lines=[])
+
+    monkeypatch.setattr(api.httpx2.Client, "send", send_request)
+    reel = tmp_path / "reel.mp4"
+    reel.write_bytes(b"video")
+    client, answer = api._open_laptop(reel)
+    client.close()
+    assert sent == {"url": "https://laptop.example/analyze", "password": "Bearer s3cret", "stream": True}
+
+
+def test_a_failure_after_the_scores_is_passed_on(web, reel, laptop):
+    laptop.answer = Answer(200, lines=[SCORES, {"error": 502, "detail": "The local model did not return usable scores."}])
+    assert lines_of(send(web, reel))[1] == {"error": 502, "detail": "The local model did not return usable scores."}
 
 
 @pytest.mark.parametrize("status, detail, expected", [
@@ -70,7 +112,7 @@ def test_the_reel_goes_to_the_laptop_with_the_password(web, reel, laptop):
     (530, None, 502),  # the tunnel is up but the laptop's server isn't
 ])
 def test_laptop_problems_become_plain_answers(web, reel, laptop, status, detail, expected):
-    laptop.answer = Answer(status, {"detail": detail} if detail else {})
+    laptop.answer = Answer(status, body={"detail": detail} if detail else {})
     response = send(web, reel)
     assert response.status_code == expected
     assert response.json()["detail"] == (detail or api.LOCAL_OFF)
@@ -87,7 +129,11 @@ def laptop_server(monkeypatch):
     """local_server.py without its lifespan, so llama.cpp never starts."""
     monkeypatch.setenv("LOCAL_SECRET", "s3cret")
     monkeypatch.setitem(local_server.model, "url", "http://fake")
-    monkeypatch.setattr(local_server.local_mllm, "analyze_local", lambda path, url: dict(RESULT))
+    def analyze_local(path, url, on_scores):
+        on_scores(GOOD_ANSWER["scores"], 4.0)
+        return dict(RESULT)
+
+    monkeypatch.setattr(local_server.local_mllm, "analyze_local", analyze_local)
     return TestClient(local_server.app)
 
 
@@ -102,6 +148,13 @@ def test_the_laptop_scores_and_keeps_private_fields(laptop_server, reel):
     password = {"Authorization": "Bearer s3cret"}
     assert laptop_server.get("/health", headers=password).json() == {"status": "ok"}
     answer = laptop_server.post("/analyze", files={"file": ("reel.mp4", reel.read_bytes())}, headers=password)
-    assert answer.status_code == 200 and answer.json()["scores"] == GOOD_ANSWER["scores"]
-    assert "raw_output" not in answer.json() and "thoughts" not in answer.json()
+    first, last = lines_of(answer)
+    assert first == {"scores": GOOD_ANSWER["scores"], "seconds": 4.0, "model": local_server.local_mllm.MODEL}
+    assert last["result"]["scores"] == GOOD_ANSWER["scores"]
+    assert "raw_output" not in last["result"] and "thoughts" not in last["result"]
     assert laptop_server.post("/analyze", files={"file": ("notes.txt", b"hi")}, headers=password).status_code == 400
+
+
+def test_only_known_lines_and_public_fields_are_passed_on(web, reel, laptop):
+    laptop.answer = Answer(200, lines=[{"hello": 1}, RESULT])  # RESULT alone: an older local_server.py
+    assert lines_of(send(web, reel)) == [{"scores": GOOD_ANSWER["scores"], "seconds": 5.0, "model": "gemma"}]

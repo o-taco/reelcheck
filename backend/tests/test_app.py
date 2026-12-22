@@ -150,3 +150,7 @@ def test_quick_thinks_only_on_longer_reels(web, reel, gemini, monkeypatch, secon
     assert (thinking is not None and thinking.thinking_level.value == "MEDIUM") is thinks
     send(web, reel.read_bytes())
     assert gemini.requests[1]["config"].thinking_config is None  # the careful check is unchanged
+
+
+def test_info_is_health_under_a_name_ad_blockers_allow(web):
+    assert web.get("/info").json()["status"] == "ok"  # EasyPrivacy blocks onrender.com/health

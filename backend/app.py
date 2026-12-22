@@ -1,5 +1,6 @@
 """ReelCheck API. Holds the Gemini key so the website never has to."""
 import ipaddress
+import json
 import logging
 import os
 import tempfile
@@ -13,6 +14,7 @@ import httpx2
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 from direct_mllm import ModelBusy, ModelError, analyze_direct, analyze_short
 from text_method import analyze_text
@@ -131,6 +133,7 @@ app.add_middleware(  # added last = outermost, so error responses get CORS heade
 
 
 @app.get("/health")
+@app.get("/info")  # what the page asks: ad blockers (EasyPrivacy) block onrender.com/health
 def health(request: Request):
     return {
         "status": "ok",
@@ -165,31 +168,75 @@ def _password():
     return {"Authorization": f"Bearer {os.getenv('LOCAL_SECRET', '')}"}
 
 
-def ask_laptop(path):
-    """Sends the reel to local_server.py and gives back its result."""
+def _open_laptop(path):
+    """Sends the reel to local_server.py. Gives back (connection, answer still arriving): close both after."""
+    client = httpx2.Client(timeout=300)
+    try:
+        with path.open("rb") as video:  # the whole reel is sent before the answer starts
+            request = client.build_request("POST", f"{LOCAL_URL}/analyze", files={"file": (path.name, video)},
+                                           headers=_password())
+            answer = client.send(request, stream=True)
+    except BaseException:
+        client.close()
+        raise
+    return client, answer
+
+
+def ask_laptop(path, ip):
+    """The laptop's answer, passed on line by line: the scores first, then the result (see local_server.py)."""
     if not LOCAL_URL:
         raise ModelBusy(LOCAL_OFF)
     try:
-        with path.open("rb") as video:
-            answer = httpx2.post(f"{LOCAL_URL}/analyze", files={"file": (path.name, video)},
-                                 headers=_password(), timeout=300)
+        client, answer = _open_laptop(path)
     except httpx2.HTTPError as error:
         local_checked["at"] = -1e9  # check again next time
         raise ModelBusy(LOCAL_OFF) from error
-    if answer.status_code == 200:
-        return answer.json()
-    detail = answer.json().get("detail", "") if "json" in answer.headers.get("content-type", "") else ""
-    if answer.status_code in (400, 413) and detail:
+    if answer.status_code != 200:
+        try:
+            answer.read()
+            detail = answer.json().get("detail", "") if "json" in answer.headers.get("content-type", "") else ""
+        finally:
+            answer.close()
+            client.close()
+        _laptop_problem(answer.status_code, detail)
+
+    def lines():
+        try:
+            for line in answer.iter_lines():
+                if not line.strip():
+                    continue
+                item = json.loads(line)
+                if "scores" in item:
+                    item = {"scores": item["scores"], "seconds": item.get("seconds"), "model": item.get("model")}
+                elif "result" in item:
+                    item = {"result": {key: item["result"][key] for key in PUBLIC_KEYS if key in item["result"]}}
+                elif "error" in item:
+                    item = {"error": item["error"], "detail": item.get("detail", "")}
+                    if item["error"] == 400:  # the reel's fault, not the visitor's: it doesn't count
+                        daily_limit.give_back(ip)
+                else:
+                    continue  # anything else (an older local_server.py?) is not passed on
+                yield json.dumps(item) + "\n"
+        except (httpx2.HTTPError, ValueError):
+            yield json.dumps({"error": 502, "detail": "The local model stopped answering."}) + "\n"
+        finally:
+            answer.close()
+            client.close()
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+def _laptop_problem(status, detail):
+    """Turns a refusal from the laptop (or the tunnel) into an error visitors understand."""
+    if status in (400, 413) and detail:
         raise BadVideo(detail)
-    if answer.status_code == 503 and detail:
+    if status == 503 and detail:
         raise ModelBusy(detail)
-    if answer.status_code == 502 and detail:  # the laptop's own message, e.g. an unusable answer
-        raise ModelError(detail)
-    if answer.status_code == 401:
+    if status == 401:
         log.error("The laptop refused LOCAL_SECRET. Is it the same in Render and in the laptop's .env?")
-    if answer.status_code in (401, 404, 502, 530):  # wrong password, or the tunnel has nobody behind it
+    if status in (401, 404, 502, 530):  # wrong password, or the tunnel has nobody behind it
         raise ModelBusy(LOCAL_OFF)
-    raise ModelError("The local model couldn't score this reel.")
+    raise ModelError(detail or "The local model couldn't score this reel.")
 
 
 @app.post("/analyze")
@@ -254,7 +301,7 @@ def score(request, method, duration, direct, *video):
         if method == "text":
             result = analyze_text(*video)
         elif method == "local":
-            result = ask_laptop(*video)
+            return ask_laptop(*video, ip)  # lines of JSON, not one answer
         elif method == "quick":
             thinking = "medium" if duration >= QUICK_THINKS_FROM_SECONDS else None
             result = {**direct(*video, model=QUICK_MODEL, thinking=thinking), "method": "quick"}
