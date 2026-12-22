@@ -1,7 +1,7 @@
 """Runs on the laptop: lets the website use the LOCAL method while this window is open.
 
     python local_server.py                       Gemma loads, then reels can come in on port 7861
-    models/cloudflared.exe tunnel --url http://127.0.0.1:7861     in a second window: a public address
+    tailscale funnel --bg 7861                   once: a fixed public address (Render's LOCAL_URL)
 
 The website never talks to this directly. Render forwards a reel here only when a visitor picks
 "Local", and sends LOCAL_SECRET along. Anything without that password is refused, so the public

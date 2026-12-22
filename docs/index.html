@@ -612,6 +612,7 @@ async function check(reel, fresh = false) {
   const waiting = { text: "Usually 10 to 60 seconds", local: "Usually 5 to 20 seconds" };
   fillCard(null, "waiting", waiting[method] || "Quick look first, then a careful check");
   const started = Date.now();
+  const waited = () => (Date.now() - started) / 1000;  // what the visitor waited, uploads included
   let quick = null, finished = false;
   const timer = setInterval(() => {
     const seconds = Math.round((Date.now() - started) / 1000);
@@ -623,16 +624,17 @@ async function check(reel, fresh = false) {
   const quickLook = method in waiting ? null  // no Gemini quick look: Text has none, Local is quick itself
     : ask(reel, "quick", AbortSignal.timeout(QUICK_GIVE_UP_MS)).then(({ data }) => {
       if (!data || finished) return;  // too late, the careful scores are already up
-      quick = data;
+      quick = { ...data, seconds: waited() };
       show(quick, "careful check still running");
     });
-  const early = ({ scores, seconds, model }) => {  // Local's scores, while it still writes the evidence
+  const early = ({ scores, model }) => {  // Local's scores, while it still writes the evidence
     if (finished) return;
-    quick = { method, scores, seconds, model, duration: $("video").duration || 0, evidence: [], summary: "", pending: true };
+    quick = { method, scores, seconds: waited(), model, duration: $("video").duration || 0, evidence: [], summary: "", pending: true };
     show(quick, "evidence still coming");
   };
   const { data, problem } = await ask(reel, method, AbortSignal.timeout(GIVE_UP_MS), early);
   if (data) {
+    data.seconds = waited();
     finished = true;
     save(key, data);
     show(data, "", Boolean(quick));

@@ -125,20 +125,20 @@ the reel to the laptop through a tunnel, with a password. When the laptop is off
 
 Once:
 
-1. Download `cloudflared-windows-amd64.exe` from [Cloudflare's releases](https://github.com/cloudflare/cloudflared/releases/latest)
-   into `models/` and rename it `cloudflared.exe`.
-2. Put a long random password in `.env` as `LOCAL_SECRET=...`, and the same one in Render
+1. Install [Tailscale](https://tailscale.com/download) (free) and sign in. Run
+   `tailscale funnel --bg 7861` and approve Funnel when it asks. This prints a fixed
+   `https://<computer>.<name>.ts.net` address, and Funnel stays on after restarts.
+2. Put that address in Render as `LOCAL_URL`.
+3. Put a long random password in `.env` as `LOCAL_SECRET=...`, and the same one in Render
    (Environment, `LOCAL_SECRET`). Never commit or share it.
 
-Each time (plug the laptop in: on battery the graphics card is about twice as slow):
+Each time (plug the laptop in: on battery the graphics card is about twice as slow), from `backend/`:
 
 ```powershell
-python local_server.py                                              # window 1, from backend/: Gemma loads
-..\models\cloudflared.exe tunnel --url http://127.0.0.1:7861         # window 2: prints a https://....trycloudflare.com address
+python local_server.py      # Gemma loads; the button turns on within about 30 seconds
 ```
 
-Put that address in Render as `LOCAL_URL` and save. Render restarts (about a minute), and then the button turns on.
-The address changes every time the tunnel starts. Close both windows to turn Local off again.
+Close the window to turn Local off again. `tailscale funnel --https=443 off` closes the address for good.
 
 The laptop scores one reel at a time. A second visitor waits up to a minute, then gets "busy".
 

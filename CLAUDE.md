@@ -22,7 +22,7 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - `backend/local_mllm.py`: the **LOCAL** method. Gemma 4 E4B on this computer through llama.cpp, with DIRECT's
   prompt. Frames and sound pieces instead of a video file. Render can't run it.
 - `backend/local_server.py`: runs on the laptop for the website's Local button. `app.py` forwards the reel to
-  `LOCAL_URL` (a Cloudflare tunnel) with `LOCAL_SECRET`; anything without that password gets 401. Never log
+  `LOCAL_URL` (a fixed Tailscale Funnel address) with `LOCAL_SECRET`; anything without that password gets 401. Never log
   or commit `LOCAL_SECRET`, and never bind the laptop server to anything but 127.0.0.1.
 - `labeler/label_app.html`: marks and scores reels by hand. Its `labels_<name>.csv` works in `compare.py`.
 - `backend/check_evidence.py`: experiment. Do claimed cuts match real cuts found by ffmpeg, beyond chance?
