@@ -205,3 +205,17 @@ def test_on_scores_hears_the_scores_before_the_evidence(reel, fake_model):
     local_mllm.analyze_local(reel, "http://fake", on_scores=lambda scores, seconds: heard.append((scores, fake_model.written)))
     scores, written_so_far = heard[0]
     assert scores == GOOD_ANSWER["scores"] and '"evidence"' not in written_so_far
+
+
+def test_stop_cuts_the_model_off_once_the_scores_are_out(reel, fake_model):
+    heard = []
+    with pytest.raises(local_mllm.Stopped):
+        local_mllm.analyze_local(reel, "http://fake", stop=lambda: bool(heard),
+                                 on_scores=lambda scores, seconds: heard.append(scores))
+    assert '"summary"' not in fake_model.written  # it stopped writing, not just ignored the rest
+
+
+def test_stop_before_the_model_starts_skips_it(reel, fake_model):
+    with pytest.raises(local_mllm.Stopped):
+        local_mllm.analyze_local(reel, "http://fake", stop=lambda: True)
+    assert fake_model.requests == []

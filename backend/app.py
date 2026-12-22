@@ -1,4 +1,5 @@
 """ReelCheck API. Holds the Gemini key so the website never has to."""
+import hashlib
 import ipaddress
 import json
 import logging
@@ -168,13 +169,18 @@ def _password():
     return {"Authorization": f"Bearer {os.getenv('LOCAL_SECRET', '')}"}
 
 
-def _open_laptop(path):
+def _visitor(ip):
+    """Who sent a reel, for local_server.py's "newest wins", without telling it the address."""
+    return hashlib.sha256(f"{os.getenv('LOCAL_SECRET', '')} {ip}".encode()).hexdigest()[:16]
+
+
+def _open_laptop(path, ip=""):
     """Sends the reel to local_server.py. Gives back (connection, answer still arriving): close both after."""
     client = httpx2.Client(timeout=300)
     try:
         with path.open("rb") as video:  # the whole reel is sent before the answer starts
             request = client.build_request("POST", f"{LOCAL_URL}/analyze", files={"file": (path.name, video)},
-                                           headers=_password())
+                                           headers={**_password(), "X-Visitor": _visitor(ip)})
             answer = client.send(request, stream=True)
     except BaseException:
         client.close()
@@ -187,7 +193,7 @@ def ask_laptop(path, ip):
     if not LOCAL_URL:
         raise ModelBusy(LOCAL_OFF)
     try:
-        client, answer = _open_laptop(path)
+        client, answer = _open_laptop(path, ip)
     except httpx2.HTTPError as error:
         local_checked["at"] = -1e9  # check again next time
         raise ModelBusy(LOCAL_OFF) from error
@@ -201,6 +207,7 @@ def ask_laptop(path, ip):
         _laptop_problem(answer.status_code, detail)
 
     def lines():
+        answered = False  # a reel counts only once the visitor got its result or an error
         try:
             for line in answer.iter_lines():
                 if not line.strip():
@@ -212,16 +219,22 @@ def ask_laptop(path, ip):
                     item = {"result": {key: item["result"][key] for key in PUBLIC_KEYS if key in item["result"]}}
                 elif "error" in item:
                     item = {"error": item["error"], "detail": item.get("detail", "")}
-                    if item["error"] == 400:  # the reel's fault, not the visitor's: it doesn't count
+                    # 400: the reel's fault. 409: stopped for the visitor's next reel. Neither counts.
+                    if item["error"] in (400, 409):
                         daily_limit.give_back(ip)
+                    answered = True
                 else:
                     continue  # anything else (an older local_server.py?) is not passed on
+                answered = answered or "result" in item
                 yield json.dumps(item) + "\n"
         except (httpx2.HTTPError, ValueError):
+            answered = True
             yield json.dumps({"error": 502, "detail": "The local model stopped answering."}) + "\n"
         finally:
             answer.close()
             client.close()
+            if not answered:  # the visitor left first (scrolled on): it doesn't count
+                daily_limit.give_back(ip)
 
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 

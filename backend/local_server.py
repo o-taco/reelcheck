@@ -9,8 +9,14 @@ address is no use to anyone else. One reel at a time: the laptop has one graphic
 
 The answer comes in lines of JSON, as it happens: {"scores": ..., "seconds": ...} as soon as Gemma has
 written the scores, then {"result": ...} at the end, or {"error": status, "detail": ...} if it failed.
+
+Newest wins: Render says who sent each reel (X-Visitor, a scrambled id, not the address). When the same
+visitor sends another reel, their older one stops, running or waiting (error 409). The extension's
+auto-check sends a reel each time you scroll, and you only want the one on screen. Other visitors' reels
+are never stopped.
 """
 import hmac
+import itertools
 import json
 import os
 import queue
@@ -38,6 +44,9 @@ PRIVATE = ("raw_output", "thoughts")  # never sent back, like on Render
 
 model = {}  # the llama.cpp address, once it has loaded
 one_at_a_time = threading.Lock()
+newest = {}  # visitor -> their newest reel's number (one small entry per visitor, never cleared)
+numbers = itertools.count()
+STOPPED = "Stopped: a newer reel came in."
 
 
 @asynccontextmanager
@@ -67,8 +76,15 @@ def health(authorization: str | None = Header(None)):
 
 
 @app.post("/analyze")
-def analyze(file: UploadFile = File(...), authorization: str | None = Header(None)):
+def analyze(file: UploadFile = File(...), authorization: str | None = Header(None),
+            x_visitor: str | None = Header(None)):
     check_password(authorization)
+    number = next(numbers)
+    if x_visitor:
+        newest[x_visitor] = number
+
+    def stop():  # True once the same visitor has sent a newer reel
+        return bool(x_visitor) and newest.get(x_visitor) != number
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in MIME_TYPES:
         raise HTTPException(400, f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
@@ -90,10 +106,14 @@ def analyze(file: UploadFile = File(...), authorization: str | None = Header(Non
 
     def work():  # in its own thread, so the scores can be sent while Gemma writes the evidence
         try:
+            if stop():  # it waited for the graphics card, and the visitor moved on meanwhile
+                raise local_mllm.Stopped
             result = local_mllm.analyze_local(
-                path, model["url"], on_scores=lambda scores, seconds: lines.put(
+                path, model["url"], stop=stop, on_scores=lambda scores, seconds: lines.put(
                     {"scores": scores, "seconds": round(seconds, 2), "model": local_mllm.MODEL}))
             lines.put({"result": {key: value for key, value in result.items() if key not in PRIVATE}})
+        except local_mllm.Stopped:
+            lines.put({"error": 409, "detail": STOPPED})
         except BadVideo as error:
             lines.put({"error": 400, "detail": str(error)})
         except ModelError as error:

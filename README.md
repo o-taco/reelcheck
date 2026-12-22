@@ -150,6 +150,35 @@ Close the window to turn Local off again. `tailscale funnel --https=443 off` clo
 
 The laptop scores one reel at a time. A second visitor waits up to a minute, then gets "busy".
 
+## The browser extension
+
+`extension/` puts a **ReelCheck** button on Instagram, TikTok and YouTube Shorts (Chrome or Edge). It's about
+30 KB, because it uses the same server as the website: Gemini, or Local while the laptop is on.
+
+To install it: open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the
+`extension` folder. After changing a file, click the reload arrow on its card and reload the reel's tab.
+
+How it works:
+
+- These sites stream reels in pieces, but the data the page loads about each reel also lists a normal video file.
+  `media.js` runs inside the page and notes those addresses. When you press **Check this reel**, `background.js`
+  downloads the file and sends it right away, so results can land while the reel is still playing (Local:
+  about 20 s for a 48 s reel).
+- If it can't find or download the file, it falls back to recording the reel while it plays from the start,
+  with sound (even muted), until it loops. Then you wait the reel's length plus the check.
+- YouTube Shorts with Gemini skip both: the server takes the link, like the website does.
+- **Check every reel as it plays (Local)**: each reel starts checking by itself as it starts playing. Scroll on
+  and the old check stops: the extension drops it, and so does the laptop (`local_server.py` keeps only each
+  visitor's newest reel, so a long feed never queues up). It never records, so a reel whose file can't be
+  found is skipped. Scrolling back shows the earlier result. Local only, because Gemini costs money per
+  reel. Stopped reels don't count toward the 30 a day, but finished ones do.
+- Chrome's recordings leave out how long they are, and the server needs that, so `webm.js` writes it in.
+- The page can't talk to our server (CORS lets in only the website), so `background.js` sends the reel.
+
+Tested in headless Chrome on a local page: the file finder picked the right reel and size from Instagram-shaped
+data; news13 recorded as 14.9 s with sound, and Local gave the recording the same scores as the original mp4.
+If Instagram or TikTok change how their data looks, the finder stops finding files and every check records.
+
 ## Experiments
 
 These test what the model really pays attention to. Use the same reels for each.

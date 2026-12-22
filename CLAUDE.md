@@ -31,6 +31,11 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - `direct_mllm.py --no-audio`: experiment. Same prompt, silent video; its own `config_id` and results folder.
 - `docs/index.html`: the whole website. One file, no build step, served by GitHub Pages. Its look (the
   "ratings card" direction) is recorded in `.impeccable/surfaces/` and `DESIGN.md`.
+- `extension/`: Chrome extension, a ReelCheck button on Instagram, TikTok and YouTube Shorts. `media.js` finds each
+  reel's real file address in the data the page loads, and `background.js` downloads it and sends it to the same
+  server (CORS lets only the website call it from a page). If that fails, `content.js` records the reel while it
+  plays, and `webm.js` writes in the length Chrome's recordings leave out. Its auto-check (Local only) checks each reel
+  as it plays; `local_server.py` stops a visitor's older reel when their newer one comes in (`X-Visitor`).
 - `labels/`: human label CSVs. `results/`, `reels/` and `models/` are gitignored.
 - `zeroshot/`: ZERO-SHOT method, an experiment (not the Gemma LOCAL method). Pretrained models + rules, no LLM, no API, own venv
   (`zeroshot/.venv`). Too heavy for the server: never import it from `backend/`. `classify.py --results`

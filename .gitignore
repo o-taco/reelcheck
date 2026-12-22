@@ -16,3 +16,6 @@ __pycache__/
 
 # downloaded AI models for the LOCAL method
 models/
+
+# Outside datasets (SemEval etc.): their own licenses, never committed
+datasets/

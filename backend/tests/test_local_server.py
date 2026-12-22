@@ -52,7 +52,7 @@ def laptop(monkeypatch):
     """Stands in for the tunnel and the laptop. Set .answer, read .sent."""
     fake = type("Laptop", (), {"answer": Answer(200, lines=[SCORES, {"result": RESULT}]), "sent": []})()
 
-    def open_laptop(path):
+    def open_laptop(path, ip=""):
         fake.sent.append(path.name)
         return type("Client", (), {"close": lambda self: None})(), fake.answer
 
@@ -90,15 +90,18 @@ def test_the_password_goes_with_the_reel(monkeypatch, tmp_path):
     sent = {}
 
     def send_request(client, request, stream):
-        sent.update(url=str(request.url), password=request.headers["authorization"], stream=stream)
+        sent.update(url=str(request.url), password=request.headers["authorization"], stream=stream,
+                    visitor=request.headers["x-visitor"])
         return Answer(200, lines=[])
 
     monkeypatch.setattr(api.httpx2.Client, "send", send_request)
     reel = tmp_path / "reel.mp4"
     reel.write_bytes(b"video")
-    client, answer = api._open_laptop(reel)
+    client, answer = api._open_laptop(reel, "203.0.113.7")
     client.close()
+    visitor = sent.pop("visitor")
     assert sent == {"url": "https://laptop.example/analyze", "password": "Bearer s3cret", "stream": True}
+    assert visitor == api._visitor("203.0.113.7") != api._visitor("203.0.113.8") and "203" not in visitor
 
 
 def test_a_failure_after_the_scores_is_passed_on(web, reel, laptop):
@@ -129,8 +132,13 @@ def laptop_server(monkeypatch):
     """local_server.py without its lifespan, so llama.cpp never starts."""
     monkeypatch.setenv("LOCAL_SECRET", "s3cret")
     monkeypatch.setitem(local_server.model, "url", "http://fake")
-    def analyze_local(path, url, on_scores):
+    def analyze_local(path, url, on_scores, stop):
         on_scores(GOOD_ANSWER["scores"], 4.0)
+        for visitor, newer in local_server.newest.copy().items():  # what if a newer reel came in now?
+            if visitor.startswith("scrolled"):
+                local_server.newest[visitor] = newer + 1000
+        if stop():
+            raise local_server.local_mllm.Stopped
         return dict(RESULT)
 
     monkeypatch.setattr(local_server.local_mllm, "analyze_local", analyze_local)
@@ -158,3 +166,28 @@ def test_the_laptop_scores_and_keeps_private_fields(laptop_server, reel):
 def test_only_known_lines_and_public_fields_are_passed_on(web, reel, laptop):
     laptop.answer = Answer(200, lines=[{"hello": 1}, RESULT])  # RESULT alone: an older local_server.py
     assert lines_of(send(web, reel)) == [{"scores": GOOD_ANSWER["scores"], "seconds": 5.0, "model": "gemma"}]
+
+
+def test_a_newer_reel_from_the_same_visitor_stops_the_older_one(laptop_server, reel):
+    password = {"Authorization": "Bearer s3cret"}
+    def post(visitor=None):
+        headers = {**password, "X-Visitor": visitor} if visitor else password
+        return lines_of(laptop_server.post("/analyze", files={"file": ("reel.mp4", reel.read_bytes())}, headers=headers))
+    assert post("scrolled-on")[-1] == {"error": 409, "detail": local_server.STOPPED}
+    assert "result" in post("stayed")[-1]  # nobody else sent a reel meanwhile
+    assert "result" in post()[-1]  # no visitor id (an older Render): never stopped
+
+
+@pytest.mark.parametrize("lines", [
+    [SCORES, {"error": 409, "detail": "Stopped: a newer reel came in."}],  # the laptop stopped it
+    [SCORES],  # the answer ended without a result (the visitor left)
+])
+def test_a_stopped_reel_doesnt_count(web, reel, laptop, lines):
+    laptop.answer = Answer(200, lines=lines)
+    send(web, reel)
+    assert sum(api.daily_limit.used.values()) == 0
+
+
+def test_a_finished_reel_counts(web, reel, laptop):
+    send(web, reel)
+    assert sum(api.daily_limit.used.values()) == 1

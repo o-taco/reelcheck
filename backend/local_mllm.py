@@ -236,7 +236,10 @@ def running_server(thinking="off", image_tokens=FRAME_TOKENS):
             [str(SERVER), "-m", str(MODELS / MODEL), "--mmproj", str(MODELS / MMPROJ),
              "--host", "127.0.0.1", "--port", str(port), "--offline", "--no-ui",
              "-c", str(CONTEXT_TOKENS), "--parallel", "1", "-ngl", "99", "--reasoning", thinking,
-             "--image-min-tokens", str(image_tokens), "--image-max-tokens", str(image_tokens)],
+             "--image-min-tokens", str(image_tokens), "--image-max-tokens", str(image_tokens),
+             # No prompt cache: it keeps up to 8 GB of old prompts in RAM by default, and every reel is a new
+             # prompt, so it never helps. With it on, Windows grew the page file on C: by ~20 GB.
+             "--cache-ram", "0"],
             stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + START_TIMEOUT_SECONDS
@@ -257,7 +260,11 @@ def _is_ready(url):
         return False
 
 
-def analyze_local(video, url, grounded=False, scores_only=False, quick=False, on_scores=None):
+class Stopped(Exception):
+    """stop() said to give up on this reel (local_server.py: the visitor moved on to a newer one)."""
+
+
+def analyze_local(video, url, grounded=False, scores_only=False, quick=False, on_scores=None, stop=None):
     """Score one reel with the model at url. Raises BadVideo or ModelError.
 
     grounded=True also gives the model the cuts, loudness jumps and silences that ffmpeg
@@ -270,7 +277,9 @@ def analyze_local(video, url, grounded=False, scores_only=False, quick=False, on
     quick=True is the quick look of --cascade: fewer frames (keyframes, see KEYFRAME_CODECS), scores only.
     on_scores(scores, seconds) is called as soon as the scores are written (local_server.py sends them on).
     "confidence" is the probability the model gave each score it wrote.
+    stop() is asked between steps and while the model writes; True raises Stopped. It changes no result.
     """
+    stop = stop or (lambda: False)
     scores_only = scores_only or quick
     max_frames = QUICK_FRAMES if quick else MAX_FRAMES
     cfg = settings()
@@ -288,15 +297,20 @@ def analyze_local(video, url, grounded=False, scores_only=False, quick=False, on
                 early.update(scores=scores, seconds=time.monotonic() - started)
                 if on_scores:
                     on_scores(scores, early["seconds"])
-        return scores_only and bool(early)
+        return (scores_only and bool(early)) or stop()
 
+    message = build_message(path, duration, cfg["fps"], found, max_frames, keyframes=quick, tiles=cfg["tiles"])
+    if stop():
+        raise Stopped
     raw, used, thoughts, chances = _chat(url, {
         "messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                     {"role": "user", "content": build_message(path, duration, cfg["fps"], found, max_frames, keyframes=quick, tiles=cfg["tiles"])}],
+                     {"role": "user", "content": message}],
         "temperature": TEMPERATURE,
         "max_tokens": MAX_ANSWER_TOKENS,
         "response_format": {"type": "json_object"},
     }, watch)
+    if stop():
+        raise Stopped
     if scores_only and early:
         raw = json.dumps({"scores": early["scores"], "evidence": [], "summary": ""})
     result = validate_result(raw, duration)
