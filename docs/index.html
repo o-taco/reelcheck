@@ -628,7 +628,7 @@ async function check(reel, fresh = false) {
     });
   const early = ({ scores, seconds, model }) => {  // Local's scores, while it still writes the evidence
     if (finished) return;
-    quick = { method, scores, seconds, model, duration: $("video").duration || 0, evidence: [], summary: "" };
+    quick = { method, scores, seconds, model, duration: $("video").duration || 0, evidence: [], summary: "", pending: true };
     show(quick, "evidence still coming");
   };
   const { data, problem } = await ask(reel, method, AbortSignal.timeout(GIVE_UP_MS), early);
@@ -640,6 +640,7 @@ async function check(reel, fresh = false) {
     await quickLook;  // the quick look may still come through
     if (quick) {
       const local = quick.method === "local";
+      quick.pending = false;  // the evidence isn't coming any more
       show(quick, local ? "evidence didn't finish" : "careful check didn't finish", true);
       setStatus(local ? `The scores are in, but the evidence didn't finish: ${problem}`
         : `These are the quick scores. The careful check didn't finish: ${problem}`, true);
@@ -695,6 +696,7 @@ function show(data, stage = "", replacing = false) {
   $("timeline-section").hidden = false;
   $("timeline").hidden = !data.evidence.length;
   $("no-evidence").hidden = data.evidence.length > 0;
+  $("no-evidence").textContent = data.pending ? "Loading the evidence…" : "No moments were pointed out in this reel.";
   $("rows").replaceChildren(...CATEGORIES.map(([id, name]) =>
     timelineRow(name, data.evidence.filter((e) => e.category === id))));
   $("axis-mid").textContent = clock(duration / 2);
