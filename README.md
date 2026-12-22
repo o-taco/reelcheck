@@ -110,7 +110,37 @@ Set it up once. Everything goes in `models/`, which git ignores:
 ```powershell
 python local_mllm.py ..\reels --out results\local
 python compare.py --human ..\labels\human.csv --methods results\direct results\local
+python local_mllm.py ..\reels --out results\local_fast --scores-only    # stops after the scores: same scores, no evidence
 ```
+
+Each result says when the scores were ready (`scores_seconds`) and when it finished (`seconds`).
+
+`--cascade` takes a quick look with 16 frames first (on Instagram reels, only keyframes: faster, but it can miss cuts), and does the full run only when the model is less than 80% sure
+of a score. How we tested all this is in `LOCAL_LOG.md`.
+
+### The local method on the website
+
+The website's **Local** button works only while the laptop runs Gemma. Render can't run the model, so it sends
+the reel to the laptop through a tunnel, with a password. When the laptop is off, the button is greyed out.
+
+Once:
+
+1. Download `cloudflared-windows-amd64.exe` from [Cloudflare's releases](https://github.com/cloudflare/cloudflared/releases/latest)
+   into `models/` and rename it `cloudflared.exe`.
+2. Put a long random password in `.env` as `LOCAL_SECRET=...`, and the same one in Render
+   (Environment, `LOCAL_SECRET`). Never commit or share it.
+
+Each time (plug the laptop in: on battery the graphics card is about twice as slow):
+
+```powershell
+python local_server.py                                              # window 1, from backend/: Gemma loads
+..\models\cloudflared.exe tunnel --url http://127.0.0.1:7861         # window 2: prints a https://....trycloudflare.com address
+```
+
+Put that address in Render as `LOCAL_URL` and save. Render restarts (about a minute), and then the button turns on.
+The address changes every time the tunnel starts. Close both windows to turn Local off again.
+
+The laptop scores one reel at a time. A second visitor waits up to a minute, then gets "busy".
 
 ## Experiments
 

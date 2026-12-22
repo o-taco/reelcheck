@@ -4,10 +4,12 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
+import httpx2
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,6 +30,9 @@ QUICK_MODEL = os.getenv("DIRECT_QUICK_MODEL") or "gemini-3.5-flash-lite"  # smal
 # In a small test (3 reels), thinking helped the quick model notice sound in a 19 s reel, but made
 # it see techniques that weren't there in a 7 s one. It also adds a few seconds.
 QUICK_THINKS_FROM_SECONDS = 15
+# LOCAL on the website: Render forwards the reel to the laptop running local_server.py, through a tunnel.
+LOCAL_URL = (os.getenv("LOCAL_URL") or "").rstrip("/")  # the tunnel's address; empty = Local is off
+LOCAL_OFF = "The local model is off right now: it only runs while our laptop is on. Try Direct."
 MAX_UPLOAD_BYTES = int(MAX_UPLOAD_MB * 1_000_000)
 TOO_BIG = f"This file is too big. The limit is {MAX_UPLOAD_MB:g} MB."
 
@@ -135,13 +140,62 @@ def health(request: Request):
             "video_seconds": MAX_VIDEO_SECONDS,
             "reels_per_day": REELS_PER_IP_PER_DAY,
         },
+        "local": local_is_on(),
     }
+
+
+local_checked = {"at": -1e9, "on": False}
+
+
+def local_is_on():
+    """Asks the laptop at most every 30 s, so the page can show whether Local works."""
+    if not LOCAL_URL:
+        return False
+    if time.monotonic() - local_checked["at"] > 30:
+        try:
+            answer = httpx2.get(f"{LOCAL_URL}/health", headers=_password(), timeout=3)
+            on = answer.status_code == 200 and answer.json().get("status") == "ok"
+        except (httpx2.HTTPError, ValueError):
+            on = False
+        local_checked.update(at=time.monotonic(), on=on)
+    return local_checked["on"]
+
+
+def _password():
+    return {"Authorization": f"Bearer {os.getenv('LOCAL_SECRET', '')}"}
+
+
+def ask_laptop(path):
+    """Sends the reel to local_server.py and gives back its result."""
+    if not LOCAL_URL:
+        raise ModelBusy(LOCAL_OFF)
+    try:
+        with path.open("rb") as video:
+            answer = httpx2.post(f"{LOCAL_URL}/analyze", files={"file": (path.name, video)},
+                                 headers=_password(), timeout=300)
+    except httpx2.HTTPError as error:
+        local_checked["at"] = -1e9  # check again next time
+        raise ModelBusy(LOCAL_OFF) from error
+    if answer.status_code == 200:
+        return answer.json()
+    detail = answer.json().get("detail", "") if "json" in answer.headers.get("content-type", "") else ""
+    if answer.status_code in (400, 413) and detail:
+        raise BadVideo(detail)
+    if answer.status_code == 503 and detail:
+        raise ModelBusy(detail)
+    if answer.status_code == 502 and detail:  # the laptop's own message, e.g. an unusable answer
+        raise ModelError(detail)
+    if answer.status_code == 401:
+        log.error("The laptop refused LOCAL_SECRET. Is it the same in Render and in the laptop's .env?")
+    if answer.status_code in (401, 404, 502, 530):  # wrong password, or the tunnel has nobody behind it
+        raise ModelBusy(LOCAL_OFF)
+    raise ModelError("The local model couldn't score this reel.")
 
 
 @app.post("/analyze")
 def analyze(request: Request, file: UploadFile | None = File(None),
             link: str = Form(""), seconds: float = Form(0),
-            method: Literal["direct", "grounded", "text", "quick"] = Form("direct")):
+            method: Literal["direct", "grounded", "text", "quick", "local"] = Form("direct")):
     """Takes a video file, or a YouTube Shorts link and its length in seconds."""
     # A plain def: FastAPI runs it in a thread, so slow model calls don't block others.
     if link:
@@ -199,6 +253,8 @@ def score(request, method, duration, direct, *video):
     try:
         if method == "text":
             result = analyze_text(*video)
+        elif method == "local":
+            result = ask_laptop(*video)
         elif method == "quick":
             thinking = "medium" if duration >= QUICK_THINKS_FROM_SECONDS else None
             result = {**direct(*video, model=QUICK_MODEL, thinking=thinking), "method": "quick"}

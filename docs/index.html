@@ -67,6 +67,8 @@
   .methods label:has(:checked) { background: var(--ink); color: var(--ground); }
   .methods label:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
   .methods label:hover:not(:has(:checked)) { background: #e8e5dc; }
+  .methods label.off { color: #8a877f; cursor: not-allowed; }
+  .methods label.off input { cursor: not-allowed; }
   .pick {
     display: inline-block; padding: 10px 22px; border: 2px solid var(--blue);
     background: var(--blue); color: #fff; font-weight: 700; cursor: pointer;
@@ -179,11 +181,13 @@
 
   footer { padding: 18px var(--side) 28px; border-top: var(--rule); font-size: 15px; color: var(--muted); }
 
+  @media (max-width: 360px) { .methods label { font-size: 14px; } }
+
   @media (max-width: 760px) {
     header { gap: 10px 12px; }
     .wordmark { font-size: 28px; width: 100%; }
     .methods { margin: 0; width: 100%; }
-    .methods label { flex: 1; text-align: center; }
+    .methods label { flex: 1; min-width: 0; padding: 8px 4px; text-align: center; }
     .pick { width: 100%; text-align: center; }
     main { grid-template-columns: 1fr; grid-template-areas: "card" "stage" "rest"; }
     .stage { padding: 0 var(--side) 8px; border-right: 0; }
@@ -210,6 +214,7 @@
     <label title="One AI model watches and listens to the reel"><input type="radio" name="method" value="direct" checked>Direct</label>
     <label title="Software measures the cuts and sound first, then the AI model judges them"><input type="radio" name="method" value="grounded">Grounded</label>
     <label title="The reel becomes a script, then gets scored"><input type="radio" name="method" value="text">Text</label>
+    <label class="off" id="local" title="Gemma, an open model, on our laptop. Works only while the laptop is on"><input type="radio" name="method" value="local" disabled>Local</label>
   </fieldset>
   <label class="pick" id="pick"><input type="file" id="file" accept=".mp4,.mov,.m4v,.webm"><span id="pick-text">Check a reel</span></label>
 </header>
@@ -267,7 +272,7 @@ const CATEGORIES = [
   ["emotional_cues", "Emotional cues"],
   ["exaggeration", "Exaggeration"],
 ];
-const METHODS = { direct: "Direct", grounded: "Grounded", text: "Text" };
+const METHODS = { direct: "Direct", grounded: "Grounded", text: "Text", local: "Local" };
 const CHANNELS = { transcript: "Words", audio: "Sound", visual: "Visuals" };
 const LEVELS = ["None", "Mild", "Clear", "Heavy"];
 const EXAMPLE = { selective_edits: 1, loaded_words: 3, emotional_cues: 2, exaggeration: 0 };
@@ -288,10 +293,15 @@ const limits = { upload_mb: 50, video_seconds: 180 };
 // A reel is { file } for an upload or { short, seconds } for a YouTube Short, where short is its ID.
 let videoUrl = null, busy = false, duration = 0, lastReel = null;
 let player = null;  // YouTube's player, while a Short is on screen
+let localOn = false;  // the laptop with the local model is on (from /health)
 
 // Wakes a sleeping server while the visitor picks a file, and fetches the real limits.
 fetch(`${BACKEND_URL}/health`).then((r) => r.json()).then((health) => {
   Object.assign(limits, health.limits);
+  localOn = Boolean(health.local);
+  $("local").classList.toggle("off", !localOn);
+  $("local").title = localOn ? "Gemma, an open model, on our laptop" : "Off right now: it only works while our laptop is on";
+  if (!busy) $("local").querySelector("input").disabled = !localOn;
   $("limits").textContent = `MP4, MOV or WebM · up to ${limits.upload_mb} MB and ${limits.video_seconds} seconds`;
 }).catch(() => {});
 
@@ -519,7 +529,7 @@ function setBusy(on) {
   for (const id of ["file", "link", "link-go"]) $(id).disabled = on;
   $("pick").classList.toggle("busy", on);
   $("meter").hidden = !on;
-  for (const input of document.querySelectorAll(".methods input")) input.disabled = on;
+  for (const input of document.querySelectorAll(".methods input")) input.disabled = on || (input.value === "local" && !localOn);
 }
 
 // Finished results are kept in this browser, so the same reel opens instantly next time, even
@@ -589,7 +599,8 @@ async function check(reel, fresh = false) {
   }
   $("timeline-section").hidden = true;
   $("note").hidden = true;
-  fillCard(null, "waiting", method === "text" ? "Usually 10 to 60 seconds" : "Quick look first, then a careful check");
+  const waiting = { text: "Usually 10 to 60 seconds", local: "Usually 5 to 20 seconds" };
+  fillCard(null, "waiting", waiting[method] || "Quick look first, then a careful check");
   const started = Date.now();
   let quick = null, finished = false;
   const timer = setInterval(() => {
@@ -599,7 +610,7 @@ async function check(reel, fresh = false) {
   }, 1000);
   $("pick-text").textContent = "Checking…";
 
-  const quickLook = method === "text" ? null
+  const quickLook = method in waiting ? null  // no Gemini quick look: Text has none, Local is quick itself
     : ask(reel, "quick", AbortSignal.timeout(QUICK_GIVE_UP_MS)).then(({ data }) => {
       if (!data || finished) return;  // too late, the careful scores are already up
       quick = data;

@@ -20,7 +20,10 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - `backend/measure.py` + `direct_mllm.py --grounded`: the **GROUNDED** method. ffmpeg measures cuts, loudness
   jumps and silences, and Gemini gets the list with the normal prompt. Its own `config_id` and results folder.
 - `backend/local_mllm.py`: the **LOCAL** method. Gemma 4 E4B on this computer through llama.cpp, with DIRECT's
-  prompt. Frames and sound pieces instead of a video file. Command line only: Render can't run it.
+  prompt. Frames and sound pieces instead of a video file. Render can't run it.
+- `backend/local_server.py`: runs on the laptop for the website's Local button. `app.py` forwards the reel to
+  `LOCAL_URL` (a Cloudflare tunnel) with `LOCAL_SECRET`; anything without that password gets 401. Never log
+  or commit `LOCAL_SECRET`, and never bind the laptop server to anything but 127.0.0.1.
 - `labeler/label_app.html`: marks and scores reels by hand. Its `labels_<name>.csv` works in `compare.py`.
 - `backend/check_evidence.py`: experiment. Do claimed cuts match real cuts found by ffmpeg, beyond chance?
   Never on GROUNDED, which is told where the cuts are.
@@ -78,5 +81,9 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
   restarts it after every 15 idle minutes.
 - `GET /health` returns `your_ip`, the address the daily limit counts. If different visitors see the
   same one, `client_ip()` needs fixing.
+- LOCAL on the laptop (60-frame reel): ffmpeg ~4 s, picture + sound encoder ~4 s, the 42 language layers only ~2 s,
+  scores ~0.5 s, evidence up to ~8 s. So cutting layers or a smaller Gemma barely helps; fewer frames does.
+  Each picture costs ~60 ms whatever its size. Instagram's VP9 is slow to decode: the quick look reads only its
+  keyframes (`KEYFRAME_CODECS`). Don't run ffmpeg from Python threads: on Windows it sometimes stalled 5 s.
 - The server has 512 MB of RAM and 0.1 CPU: don't load models like Whisper on it, call an API.
 - Pushing to `main` with changes in `backend/` deploys right away.
