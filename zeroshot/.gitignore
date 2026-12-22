@@ -1,0 +1,8 @@
+.venv/
+cache/
+out/
+clips/
+test_clips/
+*.mp4
+*.wav
+__pycache__/

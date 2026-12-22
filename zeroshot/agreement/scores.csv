@@ -1,0 +1,47 @@
+reel,method,model,selective_edits,loaded_words,emotional_cues,exaggeration
+clip_050,zeroshot,"pretrained models, no LLM",0,0,0,0
+clip_050,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,1,0
+clip_050,direct_36,gemini-3.6-flash,0,0,0,0
+clip_050,grounded,gemini-3.8-flash,0,0,0,0
+clip_050,text,gemini-3.8-flash,0,0,1,0
+clip_051,zeroshot,"pretrained models, no LLM",3,0,0,0
+clip_051,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,1,2,2,3
+clip_051,direct,gemini-3.8-flash,0,0,1,1
+clip_051,direct_36,gemini-3.6-flash,0,0,1,1
+clip_051,grounded,gemini-3.8-flash,0,0,0,1
+clip_052,zeroshot,"pretrained models, no LLM",0,1,0,0
+clip_052,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,0,0
+clip_052,direct,gemini-3.8-flash,0,0,0,0
+clip_052,direct_36,gemini-3.6-flash,0,0,0,0
+clip_052,grounded,gemini-3.8-flash,0,0,0,0
+clip_053,zeroshot,"pretrained models, no LLM",3,2,1,1
+clip_053,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,1,2,2
+clip_053,direct_36,gemini-3.6-flash,0,0,2,1
+clip_053,grounded,gemini-3.8-flash,0,0,2,0
+clip_055,zeroshot,"pretrained models, no LLM",0,0,0,0
+clip_055,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,1,0
+clip_055,direct_36,gemini-3.6-flash,0,0,1,0
+clip_056,zeroshot,"pretrained models, no LLM",1,0,0,0
+clip_056,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,2,0
+clip_057,zeroshot,"pretrained models, no LLM",0,0,0,0
+clip_057,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,1,2,0
+clip_058,zeroshot,"pretrained models, no LLM",0,2,0,0
+clip_058,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,2,0
+clip_059,zeroshot,"pretrained models, no LLM",0,0,0,0
+clip_059,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,1,0
+clip_060,zeroshot,"pretrained models, no LLM",0,0,0,0
+clip_060,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,1,1,2,1
+clip_061,zeroshot,"pretrained models, no LLM",3,0,0,0
+clip_061,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,1,0
+clip_062,zeroshot,"pretrained models, no LLM",0,0,0,0
+clip_062,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,1,0
+clip_063,zeroshot,"pretrained models, no LLM",0,0,0,0
+clip_063,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,1,0
+clip_064,zeroshot,"pretrained models, no LLM",0,2,0,0
+clip_064,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,1,0
+clip_065,zeroshot,"pretrained models, no LLM",0,0,0,0
+clip_065,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,0,1,0
+clip_066,zeroshot,"pretrained models, no LLM",0,0,1,0
+clip_066,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,1,1,2,0
+clip_067,zeroshot,"pretrained models, no LLM",0,0,1,0
+clip_067,local,gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf,0,1,2,2

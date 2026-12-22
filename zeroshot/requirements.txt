@@ -1,0 +1,17 @@
+# Local (zero-training) method. Separate from backend/requirements.txt: never install this on the server.
+# torch is not listed: install the build for your machine (CPU or CUDA) first.
+transformers>=4.49,<5
+sentencepiece
+huggingface_hub
+librosa
+soundfile
+opencv-python-headless<5     # OpenCV 5 dropped the Haar face detector
+faster-whisper>=1.2,<2
+silero-vad>=6,<7
+demucs==4.1.0
+rapidocr_onnxruntime
+funasr>=1.4,<2               # emotion2vec+
+networkx
+pandas
+tabulate
+pytest

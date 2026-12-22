@@ -7,7 +7,13 @@ technique, not whether the video is true.
 We built two methods and compare both against human labels:
 
 - **Direct**: one AI model watches and listens to the whole reel.
-- **Text**: the reel is turned into a written script, and a text-only model scores the script. (Not built yet.)
+- **Text**: the reel is turned into a written script, and a text-only model scores the script. ffmpeg pulls frames, cut times
+  and the audio; Gemini describes the sound and the frames without judging them; then Gemini
+  scores only the written script, with the same rubric and prompt rules as Direct.
+- **Zero-shot** (experiment, `zeroshot/`): no LLM and no API. Pretrained models (Whisper, OCR, CLAP,
+  a propaganda-technique BERT, zero-shot NLI) plus simple rules, about 3-12 s per 30 s reel on a desktop CPU.
+  It runs on our own computer only, not on the website's server: `zeroshot/serve.py` serves the website
+  with its Text tab running zero-shot. See `zeroshot/README.md`.
 
 Website: https://o-taco.github.io/reelcheck
 
@@ -40,10 +46,12 @@ python -m pytest                                              # tests, no API ca
 
 python direct_mllm.py ..\reels\reel01.mp4                     # one reel, prints JSON
 python direct_mllm.py ..\reels --out results\direct --runs 3  # whole folder, 3 times each
+python text_method.py ..\reels\reel01.mp4                    # same for the text method,
+python text_method.py ..\reels --out results\text --runs 3    # its JSON includes the script
 ```
 
-Finished reels are cached, so you can stop and rerun without paying twice. Changing the model,
-fps or prompt reruns everything.
+Finished reels are cached, so you can stop and rerun without paying twice. Changing a model,
+the fps or a prompt reruns everything.
 
 To try the website, use two terminals, then open http://localhost:8000:
 
@@ -71,7 +79,7 @@ reels you tuned on makes the results look better than they are.
 ## Compare
 
 ```powershell
-python compare.py --human ..\labels\human.csv --methods results\direct results\text
+python compare.py --human ..\labels\human.csv --methods results\direct results\text results\zeroshot
 python compare.py --consistency results\direct
 ```
 

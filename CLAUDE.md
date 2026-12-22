@@ -5,8 +5,9 @@ techniques in short videos (Reels, TikToks) with two competing methods, scored o
 rubric and compared against human labels.
 
 - **DIRECT** (`backend/direct_mllm.py`, the repo owner's): one multimodal model watches and listens to the reel.
-- **TEXT** (`backend/text_method.py`, Raymond's, still a stub): transcript + keyframe + audio
-  descriptions become one script, and a text-only model scores the script.
+- **TEXT** (`backend/text_method.py`, Raymond's): ffmpeg pulls frames, hard-cut times and audio;
+  Gemini describes the sound and the frames (never sees the rubric); the merged, channel-tagged
+  script is scored by a text-only call.
 
 Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" feed profile.
 
@@ -31,12 +32,17 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - `docs/index.html`: the whole website. One file, no build step, served by GitHub Pages. Its look (the
   "ratings card" direction) is recorded in `.impeccable/surfaces/` and `DESIGN.md`.
 - `labels/`: human label CSVs. `results/`, `reels/` and `models/` are gitignored.
+- `zeroshot/`: ZERO-SHOT method, an experiment (not the Gemma LOCAL method). Pretrained models + rules, no LLM, no API, own venv
+  (`zeroshot/.venv`). Too heavy for the server: never import it from `backend/`. `classify.py --results`
+  writes the shared result format for `compare.py`. Its thresholds must be calibrated (`evaluate.py`)
+  on clips that are not in the final comparison.
 
 ## Commands (PowerShell, from `backend/`, with the venv on)
 
     python -m pytest
     python -m uvicorn app:app --port 7860 --reload
     python direct_mllm.py ../reels --out results/direct --runs 3
+    python text_method.py ../reels --out results/text --runs 3
     python compare.py --human ../labels/human.csv --methods results/direct results/text
 
 ## Rules
@@ -86,4 +92,6 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
   Each picture costs ~60 ms whatever its size. Instagram's VP9 is slow to decode: the quick look reads only its
   keyframes (`KEYFRAME_CODECS`). Don't run ffmpeg from Python threads: on Windows it sometimes stalled 5 s.
 - The server has 512 MB of RAM and 0.1 CPU: don't load models like Whisper on it, call an API.
+- The text method's describers must describe, not judge. If they see the rubric, the text method
+  stops being a separate method.
 - Pushing to `main` with changes in `backend/` deploys right away.
