@@ -167,11 +167,17 @@ How it works:
 - If it can't find or download the file, it falls back to recording the reel while it plays from the start,
   with sound (even muted), until it loops. Then you wait the reel's length plus the check.
 - YouTube Shorts with Gemini skip both: the server takes the link, like the website does.
-- **Check every reel as it plays (Local)**: each reel starts checking by itself as it starts playing. Scroll on
-  and the old check stops: the extension drops it, and so does the laptop (`local_server.py` keeps only each
-  visitor's newest reel, so a long feed never queues up). It never records, so a reel whose file can't be
-  found is skipped. Scrolling back shows the earlier result. Local only, because Gemini costs money per
-  reel. Stopped reels don't count toward the 30 a day, but finished ones do.
+- **Auto (Local)**: every reel is checked, and the next two in the feed are checked *before you reach them*
+  (the page's data lists the reels it has loaded, in order), so results are ready the moment a reel starts.
+  Scroll on and a check that's no longer wanted stops, here and on the laptop (`local_server.py` keeps only
+  each visitor's newest reel). It never records, so a reel whose file can't be found is skipped.
+- **The overlay** (`overlay.js`) draws on the playing reel: score chips in the corner, a timeline of flagged
+  stretches along the bottom, and when a flagged moment plays, a note beside the video with a line pointing in.
+  Emotional cues in the sound make the whole video glow. It works with the panel closed and never blocks clicks.
+- **On the laptop itself**, put `LOCAL_SECRET` in the panel's *Laptop settings*: the extension then talks to
+  `local_server.py` on 127.0.0.1 directly, which skips Render (faster, and no daily limit).
+- **Your feed, wrapped** (`wrapped.html`): totals over every reel checked, kept only in this browser, with a
+  share card to download. Only scores, evidence and summaries are kept, never the videos or their addresses.
 - Chrome's recordings leave out how long they are, and the server needs that, so `webm.js` writes it in.
 - The page can't talk to our server (CORS lets in only the website), so `background.js` sends the reel.
 

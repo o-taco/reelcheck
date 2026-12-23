@@ -54,8 +54,17 @@ header strong { font-size: 22px; font-weight: 900; font-stretch: 70%; }
 
 .auto { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 14px; }
 .auto:has(input:disabled) { color: var(--muted); }
+.auto select { font: inherit; padding: 2px 4px; border: 1px solid currentColor; border-radius: 0; background: #fff; color: inherit; }
 
 .go { width: 100%; }
+.wrapped { width: 100%; margin-top: 8px; border: 2px solid var(--ink); background: none; font-weight: 900; padding: 8px 16px; }
+.wrapped:hover { background: #f4f2ec; }
+
+.settings { margin-top: 12px; font-size: 13px; }
+.settings summary { cursor: pointer; font-weight: 700; }
+.settings label { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-weight: 700; }
+.settings input { font: inherit; padding: 6px; border: 2px solid var(--ink); }
+.settings p { margin: 6px 0 0; color: var(--muted); }
 
 .status { margin: 10px 0 0; min-height: 1.45em; color: var(--muted); font-size: 14px; }
 .status.error { color: var(--error); }

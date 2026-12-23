@@ -7,12 +7,20 @@
 //   { kind: "scores", data }                  early scores: the quick look, or Local's before its evidence
 //   { kind: "result", data }                  the finished check
 //   { kind: "problem", message }              plain words for the visitor
-//   { kind: "no-file" }                       the reel's file couldn't be downloaded: record it instead
+//   { kind: "no-file", message }              the reel's file couldn't be downloaded (message says why): record it instead
 
 const SERVER_URL = "https://reelcheck-zaxn.onrender.com";
+// On the laptop that runs local_server.py, with its password in the panel's settings, Local skips Render:
+// no upload to Render and back, and no daily limit. local_server.py only listens on this computer.
+const LAPTOP_URL = "http://127.0.0.1:7861";
+const laptopSecret = async () => (await chrome.storage.local.get("laptopSecret")).laptopSecret || "";
 const WAKING = "Can't reach the server. It may be waking up, so wait a minute and try again.";
 const GIVE_UP_MS = 5 * 60 * 1000;
 const QUICK_GIVE_UP_MS = 90 * 1000;
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message.kind === "wrapped") chrome.tabs.create({ url: chrome.runtime.getURL("wrapped.html") });
+});
 
 chrome.runtime.onConnect.addListener((port) => {
   const stop = new AbortController();
@@ -21,15 +29,20 @@ chrome.runtime.onConnect.addListener((port) => {
 
   port.onMessage.addListener(async (message) => {
     if (message.kind === "info") {
-      const info = await fetch(`${SERVER_URL}/info`, { signal: stop.signal }).then((r) => r.json()).catch(() => ({}));
-      send({ kind: "info", local: Boolean(info.local) });
+      const secret = await laptopSecret();
+      const local = secret
+        ? await fetch(`${LAPTOP_URL}/health`, { headers: { Authorization: `Bearer ${secret}` }, signal: stop.signal })
+          .then((r) => r.json()).then((h) => h.status === "ok").catch(() => false)  // "loading" while Gemma starts
+        : await fetch(`${SERVER_URL}/info`, { signal: stop.signal }).then((r) => r.json()).then((i) => i.local).catch(() => false);
+      send({ kind: "info", local: Boolean(local) });
     }
     if (message.kind === "check") {
       const { reel, method } = message;
       let file = null;
       if (reel.url) {
-        file = await download(reel.url, stop.signal);
-        if (!file) return send({ kind: "no-file" });
+        const got = await download(reel.url, stop.signal);
+        if (!got.file) return send({ kind: "no-file", message: got.why });
+        file = got.file;
       } else if (reel.dataUrl) {
         file = await (await fetch(reel.dataUrl)).blob();
       }
@@ -53,6 +66,7 @@ chrome.runtime.onConnect.addListener((port) => {
 
 // The same request the website makes. Always answers with { data } or { problem }.
 async function ask(reel, method, giveUpMs, stop, onScores = () => {}) {
+  const secret = method === "local" && await laptopSecret();
   const body = new FormData();
   body.append("method", method);
   if (reel.link) {
@@ -63,26 +77,41 @@ async function ask(reel, method, giveUpMs, stop, onScores = () => {}) {
   }
   try {
     const signal = AbortSignal.any([stop, AbortSignal.timeout(giveUpMs)]);
-    const response = await fetch(`${SERVER_URL}/analyze`, { method: "POST", body, signal });
+    const response = secret  // X-Visitor: a newer reel from the extension stops the older one (local_server.py)
+      ? await fetch(`${LAPTOP_URL}/analyze`, { method: "POST", body, signal,
+                                               headers: { Authorization: `Bearer ${secret}`, "X-Visitor": "extension" } })
+      : await fetch(`${SERVER_URL}/analyze`, { method: "POST", body, signal });
+    if (secret && response.status === 401) return { problem: "The laptop password in ReelCheck's settings is wrong." };
     if (response.ok && response.headers.get("content-type")?.includes("ndjson")) return await readLines(response, onScores);
     const data = await response.json().catch(() => ({}));
     return response.ok && data.scores ? { data } : { problem: errorMessage(response.status, data.detail) };
   } catch (error) {
-    return { problem: error.name === "TimeoutError" ? "This took too long, so we stopped. Try again." : WAKING };
+    if (error.name === "TimeoutError") return { problem: "This took too long, so we stopped. Try again." };
+    return { problem: secret ? "Can't reach local_server.py on this laptop. Is it running?" : WAKING };
   }
 }
 
-// The reel's own file, from the site's video server. null if that didn't work.
+// The reel's own file, from the site's video server: { file }, or { why } it didn't work.
+// Tried with the site's cookies first, then without (some video servers refuse one or the other).
 async function download(url, stop) {
-  try {
-    const response = await fetch(url, { credentials: "include", signal: AbortSignal.any([stop, AbortSignal.timeout(30_000)]) });
-    const type = response.headers.get("content-type") || "";
-    if (!response.ok || !/video|octet-stream/.test(type)) return null;
-    const file = await response.blob();
-    return file.size > 1000 ? new Blob([file], { type: type.includes("webm") ? "video/webm" : "video/mp4" }) : null;
-  } catch {
-    return null;
+  let why = "";
+  for (const credentials of ["include", "omit"]) {
+    if (stop.aborted) return { why: "Stopped." };
+    try {
+      const response = await fetch(url, { credentials, signal: AbortSignal.any([stop, AbortSignal.timeout(30_000)]) });
+      const type = response.headers.get("content-type") || "";
+      if (!response.ok) { why = `the video server said ${response.status}`; continue; }
+      if (!/video|octet-stream/.test(type)) { why = `the video server sent ${type || "something"} instead of a video`; continue; }
+      const file = await response.blob();
+      if (file.size <= 1000) { why = "the video server sent an empty file"; continue; }
+      return { file: new Blob([file], { type: type.includes("webm") ? "video/webm" : "video/mp4" }) };
+    } catch (error) {
+      if (stop.aborted) return { why: "Stopped." };
+      why = error.name === "TimeoutError" ? "the video server took over 30 s" : "the video server couldn't be reached";
+    }
   }
+  console.warn("ReelCheck download failed:", why, url.split("?")[0]);
+  return { why: `Couldn't download this reel's file: ${why}.` };
 }
 
 // Local answers in lines of JSON as it goes: {scores} first, then {result} or {error}.

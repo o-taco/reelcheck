@@ -1,8 +1,9 @@
-// The ReelCheck button and panel on Instagram, TikTok and YouTube Shorts.
+// The ReelCheck button and panel on Instagram, TikTok and YouTube Shorts, and checking one reel by hand.
 //
-// These sites stream reels in pieces, so there is no file to send. Instead we record the reel
-// while it plays from the start (captureStream + MediaRecorder), with its sound, and send that.
-// YouTube Shorts with Gemini skip the recording: the server takes the link, like the website.
+// The reel's real file comes from the page's own data (media.js). If it can't be found, the reel is
+// recorded while it plays from the start (captureStream + MediaRecorder), with its sound, and that is sent.
+// YouTube Shorts with Gemini skip both: the server takes the link, like the website.
+// Auto-check (checking every reel, and the next ones ahead of time) is in auto.js; the overlay in overlay.js.
 
 const MAX_SECONDS = 180;  // the server's limit
 const LEVELS = ["None", "Mild", "Clear", "Heavy"];
@@ -31,8 +32,13 @@ root.innerHTML = `
       <label><input type="radio" name="method" value="direct" checked> Gemini</label>
       <label><input type="radio" name="method" value="local" disabled> Local</label>
     </div>
-    <label class="auto"><input type="checkbox" name="auto" disabled> Check every reel as it plays (Local)</label>
+    <label class="auto"><input type="checkbox" name="auto" disabled> Auto: check every reel, and the next ones ahead (Local)</label>
+    <label class="auto">Check ahead
+      <select name="ahead"><option value="2">2 reels</option><option value="5">5 reels</option><option value="10">10 reels</option></select>
+    </label>
+    <label class="auto"><input type="checkbox" name="overlay" checked> Show notes and the timeline on the video</label>
     <button class="go" type="button">Check this reel</button>
+    <button class="wrapped" type="button">Your feed, wrapped</button>
     <p class="status" role="status"></p>
     <div class="result" hidden>
       <p class="meta"></p>
@@ -40,13 +46,25 @@ root.innerHTML = `
       <p class="summary"></p>
       <ol class="evidence"></ol>
     </div>
+    <details class="settings">
+      <summary>Laptop settings</summary>
+      <label>LOCAL_SECRET <input type="password" name="secret" autocomplete="off"></label>
+      <p>Only on the laptop that runs local_server.py: the extension then talks to it directly, which is
+      faster and doesn't count toward the daily limit. Leave empty to go through the website's server.</p>
+    </details>
     <footer>Rates the techniques, not whether the reel is true. AI makes mistakes.</footer>
   </section>`;
 const $ = (selector) => root.querySelector(selector);
 document.documentElement.append(host);
 
 let checking = null;  // { cancel } while recording or waiting for the server
-const finished = new Map();  // file address -> result, so scrolling back to a reel shows it again
+const finished = new Map();  // file address -> result: shown again on scrolling back, and drawn by overlay.js
+
+function remember(url, data) {  // a finished result: kept for this page, and saved for Wrapped
+  finished.set(url, data);
+  if (finished.size > 200) finished.delete(finished.keys().next().value);
+  saveForWrapped(data);
+}
 
 // YouTube is one page that changes address, so the button shows only on Shorts.
 const supported = () => location.hostname !== "www.youtube.com" || location.pathname.startsWith("/shorts/");
@@ -60,12 +78,14 @@ function openPanel() {
 }
 $(".open").addEventListener("click", openPanel);
 $(".close").addEventListener("click", () => {
-  checking?.cancel();
+  checking?.cancel();  // a check by hand stops; auto-check carries on
   $(".panel").hidden = true;
   $(".open").hidden = false;
 });
 $(".go").addEventListener("click", () => (checking ? checking.cancel() : check(pickVideo())));
-chrome.storage.local.get(["method", "auto"]).then(({ method, auto }) => {
+chrome.storage.local.get(["method", "auto", "hideOverlay", "ahead"]).then(({ method, auto, hideOverlay, ahead }) => {
+  if (ahead) $("select[name=ahead]").value = String(ahead);
+  $("input[name=overlay]").checked = !hideOverlay;
   const input = method && $(`input[value="${method}"]`);
   if (input) input.checked = true;
   $("input[name=auto]").checked = Boolean(auto);
@@ -77,8 +97,21 @@ for (const input of root.querySelectorAll("input[name=method]")) {
 $("input[name=auto]").addEventListener("change", () => {
   chrome.storage.local.set({ auto: autoOn() });
   checking?.cancel();
-  lastAuto = null;
   showAuto();
+});
+// More ahead: ready sooner on long reels, but more downloads and more work wasted on reels you skip.
+$("select[name=ahead]").addEventListener("change", (event) => {
+  chrome.storage.local.set({ ahead: Number(event.target.value) });
+});
+// Hiding the overlay doesn't stop checking: results still go to the panel and to Wrapped.
+$("input[name=overlay]").addEventListener("change", () => {
+  chrome.storage.local.set({ hideOverlay: !$("input[name=overlay]").checked });
+});
+$(".wrapped").addEventListener("click", () => chrome.runtime.sendMessage({ kind: "wrapped" }));
+chrome.storage.local.get("laptopSecret").then(({ laptopSecret }) => { $("input[name=secret]").value = laptopSecret || ""; });
+$("input[name=secret]").addEventListener("change", async () => {
+  await chrome.storage.local.set({ laptopSecret: $("input[name=secret]").value.trim() });
+  askInfo();
 });
 
 function askInfo() {  // Local works only while our laptop is on
@@ -96,11 +129,9 @@ function askInfo() {  // Local works only while our laptop is on
   port.postMessage({ kind: "info" });
 }
 
-// Auto-check: Local only (Gemini costs money per reel). Each time a new reel starts playing, the check of
-// the old one stops and the new one starts. The laptop drops the old one too (local_server.py, "newest wins").
-const autoOn = () => $("input[name=auto]").checked && !$("input[name=auto]").disabled && !$(".panel").hidden;
-let lastAuto = null;  // the reel auto-check started on last
-let seen = { key: null, at: 0 };  // the reel on screen, and since when
+// Auto-check is Local only: Gemini costs money per reel. The checking itself is in auto.js.
+// It keeps going with the panel closed: the overlay on the video is the main view.
+const autoOn = () => $("input[name=auto]").checked && !$("input[name=auto]").disabled;
 
 function showAuto() {
   const on = autoOn();
@@ -110,28 +141,10 @@ function showAuto() {
   if (!on && !checking) setStatus("");
 }
 
-setInterval(() => {
-  if (!autoOn()) return;
-  const video = pickVideo();
-  if (!video || video.paused) return;
-  const key = `${location.pathname} ${video.currentSrc}`;  // each reel has its own address or blob
-  if (key === lastAuto) return;
-  if (key !== seen.key) seen = { key, at: Date.now() };
-  const url = fileFor(video);
-  if (!url && Date.now() - seen.at < 3000) return;  // the page's data about a reel can come a moment late
-  lastAuto = key;
-  checking?.cancel(true);
-  if (finished.has(url)) {
-    show(video, finished.get(url), "checked earlier");
-    return setStatus("");
-  }
-  check(video, url);
-}, 500);
-
-// Checks one reel. auto: the file address auto-check found, or null if it found none.
-async function check(video, auto) {
+// Checks the reel on screen, by hand (the "Check this reel" button).
+async function check(video) {
   if (!video) return setStatus("Play a reel first, then press Check.", true);
-  const method = auto === undefined ? $("input[name=method]:checked").value : "local";
+  const method = $("input[name=method]:checked").value;
   if (!(video.duration <= MAX_SECONDS)) {
     return setStatus(`This video is too long. The limit is ${MAX_SECONDS} seconds.`, true);
   }
@@ -144,7 +157,6 @@ async function check(video, auto) {
   checking = me;
   // A newer check may have started since: then this one says nothing more.
   const done = (message, isError = false) => { if (checking === me) finish(message, isError); };
-  if (auto === null) return done("Couldn't get this reel's file, so it wasn't checked.", true);
   setBusy(true);
   let warning = "";  // stays on screen while the server works
   const started = Date.now();
@@ -168,7 +180,7 @@ async function check(video, auto) {
   }
 
   const short = location.pathname.match(/^\/shorts\/([\w-]{11})/);
-  const url = auto || fileFor(video);
+  const url = fileFor(video);
   const reel = short && method === "direct" ? { link: `https://www.youtube.com/shorts/${short[1]}`, seconds: video.duration }
     : url ? { url }
     : await recordReel();
@@ -185,22 +197,18 @@ async function check(video, auto) {
     done("The check stopped. Try again.", true);
   });
   port.onMessage.addListener(async (message) => {
-    if (message.kind === "no-file" && auto) {  // auto-check never restarts a reel to record it
-      stopWaiting();
-      done("Couldn't download this reel's file, so it wasn't checked.", true);
-    } else if (message.kind === "no-file") {
+    if (message.kind === "no-file") {
       const recorded = await recordReel();
       if (recorded && !cancelled) port.postMessage({ kind: "check", reel: recorded, method });
       else if (!cancelled) stopWaiting();
     }
     if (message.kind === "scores") {
       const stage = message.data.method === "local" ? "evidence still coming" : "careful check still running";
-      show(video, message.data, `${waited()} s · ${stage}`);
+      show(video, message.data, `${waited()} s, ${stage}`);
     }
     if (message.kind === "result") {
       stopWaiting();
-      if (url) finished.set(url, message.data);
-      if (finished.size > 100) finished.delete(finished.keys().next().value);
+      if (url) remember(url, message.data);
       show(video, message.data, `${waited()} s`);
       done(warning);
     }
@@ -212,10 +220,13 @@ async function check(video, auto) {
   port.postMessage({ kind: "check", reel, method });
 }
 
-// The reels media.js found in the page's own data: { id, seconds, url }.
+// The reels media.js found in the page's own data: { id, seconds, url }, in the order the feed loaded them,
+// so the ones after the reel on screen are the ones coming next (auto.js checks those ahead of time).
 const reels = [];
 window.addEventListener("message", (event) => {
-  if (event.source === window && Array.isArray(event.data?.reelcheckMedia)) reels.push(...event.data.reelcheckMedia);
+  if (event.source !== window || !Array.isArray(event.data?.reelcheckMedia)) return;
+  const known = new Set(reels.map((reel) => reel.url));
+  reels.push(...event.data.reelcheckMedia.filter((reel) => !known.has(reel.url)));
 });
 window.postMessage({ reelcheckAsk: true }, location.origin);  // in case it found some before we started
 
@@ -230,6 +241,15 @@ function fileFor(video) {
   // In a feed the address doesn't change, so go by length: only if exactly one reel is that long.
   const close = reels.filter((reel) => Math.abs(reel.seconds - video.duration) < 0.15);
   return new Set(close.map((reel) => reel.url)).size === 1 ? close[0].url : null;
+}
+
+// Wrapped (wrapped.html) reads these: only scores, evidence and the summary, never the video or its address.
+async function saveForWrapped(data) {
+  const { history = [] } = await chrome.storage.local.get("history");
+  history.push({ at: Date.now(), site: location.hostname.replace("www.", ""), scores: data.scores,
+                 summary: data.summary || "", duration: data.duration || 0,
+                 evidence: (data.evidence || []).map(({ category, channel, evidence }) => ({ category, channel, evidence })) });
+  await chrome.storage.local.set({ history: history.slice(-2000) });
 }
 
 function finish(message, isError = false) {
@@ -330,7 +350,7 @@ function asDataUrl(blob) {
 
 function show(video, data, when) {
   const name = METHOD_NAMES[data.method] || data.method;
-  $(".meta").textContent = [name, data.model, when].filter(Boolean).join(" · ");
+  $(".meta").textContent = [name, data.model, when].filter(Boolean).join(", ");
   $(".scores").replaceChildren(...CATEGORIES.map(([id, label]) => {
     const score = data.scores[id] ?? 0;
     const row = el("li", `score level-${score}`);
@@ -346,7 +366,7 @@ function show(video, data, when) {
     button.type = "button";
     button.title = "Jump to this moment";
     button.append(el("time", "", clock(e.start)), el("span", "what", e.evidence),
-      el("span", `where ${e.channel}`, `${CHANNELS[e.channel] || e.channel} · ${names[e.category] || e.category}`));
+      el("span", `where ${e.channel}`, `${names[e.category] || e.category} (${(CHANNELS[e.channel] || e.channel).toLowerCase()})`));
     button.addEventListener("click", () => { video.currentTime = e.start; });
     item.append(button);
     return item;

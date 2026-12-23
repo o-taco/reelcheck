@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ReelCheck",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "See which persuasion techniques a reel uses, and where. Rates the techniques, not whether the reel is true.",
   "background": {
     "service_worker": "background.js"
@@ -27,7 +27,9 @@
       ],
       "js": [
         "webm.js",
-        "content.js"
+        "content.js",
+        "overlay.js",
+        "auto.js"
       ]
     }
   ],
@@ -36,6 +38,7 @@
   ],
   "host_permissions": [
     "https://reelcheck-zaxn.onrender.com/*",
+    "http://127.0.0.1:7861/*",
     "https://*.cdninstagram.com/*",
     "https://*.fbcdn.net/*",
     "https://*.tiktok.com/*",
@@ -46,7 +49,8 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "panel.css"
+        "panel.css",
+        "overlay.css"
       ],
       "matches": [
         "https://www.instagram.com/*",
