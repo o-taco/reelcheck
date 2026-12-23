@@ -252,13 +252,6 @@
   .who .no small { color: #9a958a; }
   .who b { display: block; font-size: 26px; font-weight: 900; font-stretch: 70%; text-transform: uppercase; line-height: 1; margin-bottom: 6px; }
   .who p { font-size: 15px; color: #c9c3b6; }
-  .board { width: 100%; border-collapse: collapse; font-size: 16px; }
-  .board th, .board td { text-align: left; padding: 12px 10px; border-top: var(--thin); }
-  .board thead th { border-top: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
-  .board td:not(:first-child), .board th:not(:first-child) { text-align: right; width: 16%; }
-  .board td b { display: block; } .board td small { color: var(--muted); }
-  .board .wait { color: #9a958a; font-style: italic; }
-  .board .num { font-size: 28px; font-weight: 900; font-stretch: 70%; color: var(--blue); font-style: normal; }
 
   .same { display: grid; grid-template-columns: 1fr 1fr; margin-top: 36px; border: 2px solid #3a3833; }
   .same > * { padding: 16px 20px 18px; }
@@ -368,11 +361,6 @@
   .klist b { color: var(--blue); }
   .kpin span b { font-size: 26px; font-weight: 900; font-stretch: 70%; display: block; }
   .kaxis { display: flex; justify-content: space-between; margin-top: 64px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .honest { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0; margin-top: 40px; border: var(--rule); background: var(--paper); }
-  .honest li { padding: 16px 22px 18px; border-top: var(--thin); }
-  .honest li:nth-child(odd) { border-right: var(--thin); }
-  .honest li:nth-child(-n+2) { border-top: 0; }
-  .honest b { display: block; }
 
   /* shipping */
   .ship { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 44px; border: var(--rule); background: var(--paper); }
@@ -422,11 +410,6 @@
     .big-speed p { grid-column: 1 / -1; }
   }
   @media (max-width: 760px) {
-    .board { table-layout: fixed; font-size: 14px; }
-    .board th, .board td { padding: 10px 4px; }
-    .board td:not(:first-child), .board th:not(:first-child) { width: 21%; }
-    .board .wait { font-size: 12px; }
-    .board td small { display: none; }
     .wordmark { font-size: 28px; }
     header nav { margin-left: 0; }
     .stats { grid-template-columns: repeat(2, 1fr); }
@@ -466,9 +449,6 @@
     .duel-notes p:first-child { border-top: 0; }
     .kpin span em { display: none; }
     .klist { display: block; }
-    .honest { grid-template-columns: 1fr; }
-    .honest li { border-right: 0 !important; border-top: var(--thin) !important; }
-    .honest li:first-child { border-top: 0 !important; }
     .stack { height: auto; flex-wrap: wrap; }
     .stack div { flex: 1 1 45%; border-left: 0; border-top: var(--thin); }
   }
@@ -781,36 +761,19 @@
     <p class="kicker reveal"><b>09</b>Is it right?</p>
     <h2 class="display reveal d1">Measured against people</h2>
     <p class="intro reveal d2">We label reels by hand in our own labeling tool, then compare each method with our labels using Cohen’s kappa: 1 means perfect agreement, 0 means no better than guessing. We wrote the statistics ourselves in <code>compare.py</code> so we can explain every line.</p>
-    <div class="chart reveal d3">
-      <h3 class="display">The final test: every method against our labels</h3>
-      <table class="board">
-        <thead><tr><th>Method</th><th>Kappa</th><th>F1</th><th>MAE</th></tr></thead>
-        <tbody>
-          <tr><td><b>Direct</b><small>Gemini 3.8 Flash watches the reel</small></td><td class="wait">awaiting</td><td class="wait">awaiting</td><td class="wait">awaiting</td></tr>
-          <tr><td><b>Grounded</b><small>Gemini plus ffmpeg’s measurements</small></td><td class="wait">awaiting</td><td class="wait">awaiting</td><td class="wait">awaiting</td></tr>
-          <tr><td><b>Local</b><small>Gemma 4 E4B on our laptop</small></td><td class="wait">awaiting</td><td class="wait">awaiting</td><td class="wait">awaiting</td></tr>
-          <tr><td><b>Text</b><small>Nine small models and rules, no LLM</small></td><td class="wait">awaiting</td><td class="wait">awaiting</td><td class="wait">awaiting</td></tr>
-        </tbody>
-      </table>
-      <p class="small muted" style="margin-top:14px">Results awaiting: reels labeled by both of us, none used for tuning. Kappa: agreement on the 0–3 score. F1: does it find a technique when we did (higher is better). MAE: how many points off on average (lower is better). For Text, F1 means more than kappa: its 1–3 levels are a rough guess.</p>
-    </div>
     <div class="chart reveal d3" id="kappa-chart">
-      <h3 class="display">Early results: agreement (kappa)</h3>
-      <div class="kappa">
-        <div class="target"><span>our target 0.6</span></div>
-        <div class="kpin up good" style="--k:67%"><i></i><span><b>0.67</b><em>Local vs us, 5 entertainment Shorts</em></span></div>
-        <div class="kpin down" style="--k:30%"><i></i><span><b>0.30</b><em>Local vs us, 12 news reels</em></span></div>
-        <div class="kpin up" style="--k:10%"><i></i><span><b>~0.1</b><em>Text vs Local, 17 reels</em></span></div>
+      <h3 class="display">Agreement with our labels (weighted kappa)</h3>
+      <div class="hbar"><span><b>Local, 5 entertainment Shorts</b></span><div class="track-bar"><i class="fill now" style="--w:63%"></i><b class="num val" style="--w:63%">0.63</b><i class="limit" style="--w:60%"><span>target 0.6</span></i></div></div>
+      <div class="hbar"><span>Local, all 12 labeled reels</span><div class="track-bar"><i class="fill" style="--w:30%"></i><b class="num val" style="--w:30%">0.30</b><i class="limit" style="--w:60%"></i></div></div>
+      <div class="hbar"><span>Text, all 12 labeled reels</span><div class="track-bar"><i class="fill" style="--w:11%"></i><b class="num val" style="--w:11%">0.11</b><i class="limit" style="--w:60%"></i></div></div>
+      <div class="hbar"><span>Local, 7 news reels</span><div class="track-bar"><i class="fill" style="--w:6%"></i><b class="num val" style="--w:6%">0.06</b><i class="limit" style="--w:60%"></i></div></div>
+      <div class="hbar"><span>Text vs Local, 17 unlabeled reels</span><div class="track-bar"><i class="fill" style="--w:10%"></i><b class="num val" style="--w:10%">~0.1</b><i class="limit" style="--w:60%"></i></div></div>
+      <div class="duel-notes">
+        <p><b>Did it find the technique at all?</b> F1 on the 12 reels: Local 0.74, Text 0.53. Local is best on loaded words (κ 0.51, F1 0.95).</p>
+        <p><b>Small and early.</b> 12 reels, one labeler. Text isn’t calibrated yet and reads only the first 30 s. News reels are hard for both.</p>
+        <p><b>Gemini next.</b> Direct is being scored on the same 12 reels; Google’s free tier allows 20 requests a day.</p>
       </div>
-      <div class="kaxis"><span>0 · guessing</span><span>0.5</span><span>1 · perfect</span></div>
-      <ul class="klist"><li><b>0.67</b> Local vs us, 5 entertainment Shorts</li><li><b>0.30</b> Local vs us, 12 news reels</li><li><b>~0.1</b> Text vs Local, 17 reels</li></ul>
     </div>
-    <ul class="honest reveal d3">
-      <li><b>Never tune on the test reels</b><span class="muted">Prompt and setting changes are tried on reels that aren’t in the final comparison.</span></li>
-      <li><b>Label alone</b><span class="muted">Each of us labels without seeing the other’s scores or the model’s.</span></li>
-      <li><b>Hide the source</b><span class="muted">20 news reels from left, lean-left, center, lean-right and right outlets, saved under shuffled names.</span></li>
-      <li><b>Say what we can’t claim</b><span class="muted">No left-to-right trend showed up, but with 4 reels per group that isn’t a finding about bias.</span></li>
-    </ul>
   </div>
 </section>
 
