@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 import app as api
 import local_server
+from links import reel_link
 from conftest import GOOD_ANSWER
 
 SITE = {"Origin": "https://o-taco.github.io"}
@@ -52,8 +53,8 @@ def laptop(monkeypatch):
     """Stands in for the tunnel and the laptop. Set .answer, read .sent."""
     fake = type("Laptop", (), {"answer": Answer(200, lines=[SCORES, {"result": RESULT}]), "sent": []})()
 
-    def open_laptop(path, ip=""):
-        fake.sent.append(path.name)
+    def open_laptop(reel, ip=""):
+        fake.sent.append(reel if isinstance(reel, str) else reel.name)
         return type("Client", (), {"close": lambda self: None})(), fake.answer
 
     monkeypatch.setattr(api, "LOCAL_URL", "https://laptop.example")
@@ -191,3 +192,78 @@ def test_a_stopped_reel_doesnt_count(web, reel, laptop, lines):
 def test_a_finished_reel_counts(web, reel, laptop):
     send(web, reel)
     assert sum(api.daily_limit.used.values()) == 1
+
+
+# ---------- reel links from the phone's Share button ----------
+
+@pytest.mark.parametrize("link, clean", [
+    ("https://www.instagram.com/reel/DAbc12_-x/?igsh=MWx0", "https://www.instagram.com/reel/DAbc12_-x/"),
+    ("instagram.com/reels/DAbc12_-x", "https://www.instagram.com/reel/DAbc12_-x/"),
+    ("https://www.instagram.com/someone/p/DAbc12_-x/", "https://www.instagram.com/reel/DAbc12_-x/"),
+    ("https://www.tiktok.com/@some.one/video/7301234567890123456?lang=en",
+     "https://www.tiktok.com/@some.one/video/7301234567890123456"),
+    ("https://vm.tiktok.com/ZMabc123/", "https://vm.tiktok.com/ZMabc123/"),
+])
+def test_reel_links_are_rebuilt_from_their_id(link, clean):
+    assert reel_link(link) == clean
+
+
+@pytest.mark.parametrize("link", [
+    "https://instagram.com.example.org/reel/DAbc12_-x/", "https://example.org/?u=instagram.com/reel/DAbc12_-x",
+    "http://127.0.0.1:7861/health", "https://www.instagram.com/someone/", "https://youtube.com/shorts/abc",
+    "https://evil@instagram.com/reel/x", "",
+])
+def test_anything_else_is_not_a_reel_link(link):
+    assert reel_link(link) is None
+
+
+def test_instagram_links_go_to_the_laptop(web, laptop):
+    response = web.post("/analyze", data={"method": "local", "link": "https://www.instagram.com/reel/DAbc12_-x/?igsh=1"},
+                        headers=SITE)
+    assert response.status_code == 200 and "result" in lines_of(response)[-1]
+    assert laptop.sent == ["https://www.instagram.com/reel/DAbc12_-x/"]
+
+
+def test_instagram_links_need_local(web, laptop):
+    response = web.post("/analyze", data={"method": "direct", "link": "https://www.instagram.com/reel/DAbc12_-x/"},
+                        headers=SITE)
+    assert response.status_code == 400 and "only with Local" in response.json()["detail"]
+    assert laptop.sent == []
+
+
+def test_a_link_is_sent_to_the_laptop_as_a_link(monkeypatch):
+    monkeypatch.setenv("LOCAL_SECRET", "s3cret")
+    monkeypatch.setattr(api, "LOCAL_URL", "https://laptop.example")
+    sent = {}
+
+    def send_request(client, request, stream):
+        sent.update(body=request.read().decode(), password=request.headers["authorization"])
+        return Answer(200, lines=[])
+
+    monkeypatch.setattr(api.httpx2.Client, "send", send_request)
+    client, answer = api._open_laptop("https://www.instagram.com/reel/DAbc12_-x/", "203.0.113.7")
+    client.close()
+    assert sent["body"] == "link=https%3A%2F%2Fwww.instagram.com%2Freel%2FDAbc12_-x%2F"
+    assert sent["password"] == "Bearer s3cret"
+
+
+def test_the_laptop_downloads_a_link_then_scores_it(laptop_server, reel, monkeypatch):
+    asked = []
+
+    def download(link, folder):
+        asked.append(link)
+        path = folder / "reel.mp4"
+        path.write_bytes(reel.read_bytes())
+        return path
+
+    monkeypatch.setattr(local_server, "download", download)
+    password = {"Authorization": "Bearer s3cret"}
+    answer = laptop_server.post("/analyze", data={"link": "https://www.instagram.com/reel/DAbc12_-x/"}, headers=password)
+    assert "result" in lines_of(answer)[-1] and asked == ["https://www.instagram.com/reel/DAbc12_-x/"]
+    assert laptop_server.post("/analyze", data={"link": "https://www.instagram.com/reel/x/"}).status_code == 401
+
+
+def test_the_laptop_never_downloads_other_addresses(laptop_server):
+    password = {"Authorization": "Bearer s3cret"}
+    answer = laptop_server.post("/analyze", data={"link": "http://127.0.0.1:7861/health"}, headers=password)
+    assert answer.status_code == 400 and "isn't an Instagram or TikTok" in answer.json()["detail"]

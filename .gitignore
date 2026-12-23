@@ -19,3 +19,6 @@ models/
 
 # Outside datasets (SemEval etc.): their own licenses, never committed
 datasets/
+
+# yt-dlp login for Instagram (YTDLP_COOKIES): signs in as you
+cookies*.txt

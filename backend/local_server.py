@@ -7,6 +7,9 @@ The website never talks to this directly. Render forwards a reel here only when 
 "Local", and sends LOCAL_SECRET along. Anything without that password is refused, so the public
 address is no use to anyone else. One reel at a time: the laptop has one graphics card.
 
+Reel links: the phone's Share button (docs/share) sends an Instagram or TikTok link instead of a file. This
+computer downloads it with yt-dlp, because those sites block servers like Render.
+
 The answer comes in lines of JSON, as it happens: {"scores": ..., "seconds": ...} as soon as Gemma has
 written the scores, then {"result": ...} at the end, or {"error": status, "detail": ...} if it failed.
 
@@ -29,16 +32,18 @@ from pathlib import Path
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
 import local_mllm
 from direct_mllm import ModelError
+from links import reel_link
 from video import MIME_TYPES, BadVideo
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 PORT = 7861
 MAX_UPLOAD_BYTES = 50_000_000
+MAX_LINK_SECONDS = 180  # like the website's limit for uploads
 WAIT_SECONDS = 60  # if another reel is still being scored after this, say we're busy
 PRIVATE = ("raw_output", "thoughts")  # never sent back, like on Render
 
@@ -75,9 +80,52 @@ def health(authorization: str | None = Header(None)):
     return {"status": "ok" if model else "loading"}
 
 
+def download(link, folder):
+    """Downloads an Instagram or TikTok reel with yt-dlp (laptop only: those sites block servers like Render).
+
+    YTDLP_COOKIES in .env can point to a cookies.txt exported from a browser, for reels that need a login.
+    """
+    link = reel_link(link)  # checked again here: never download anything but a reel
+    if not link:
+        raise HTTPException(400, "That isn't an Instagram or TikTok reel link.")
+    try:
+        import yt_dlp
+    except ImportError:
+        print("Instagram and TikTok links need yt-dlp: pip install -r requirements-local.txt", flush=True)
+        raise HTTPException(503, "Our laptop can't open reel links right now. Upload the file instead.") from None
+    options = {
+        "outtmpl": str(folder / "reel.%(ext)s"),
+        "format": "b[ext=mp4][height<=1080]/bv*[height<=1080]+ba/b",  # one file with sound if there is one
+        "merge_output_format": "mp4",
+        "max_filesize": MAX_UPLOAD_BYTES,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "socket_timeout": 20,
+    }
+    if os.getenv("YTDLP_COOKIES"):
+        options["cookiefile"] = os.getenv("YTDLP_COOKIES")
+    try:
+        with yt_dlp.YoutubeDL(options) as loader:
+            info = loader.extract_info(link, download=True)
+    except yt_dlp.utils.DownloadError as error:
+        print(f"Couldn't download {link}: {error}", flush=True)
+        if "login" in str(error).lower() or "cookies" in str(error).lower():
+            print("It wants a login: set YTDLP_COOKIES in .env (README, 'Share from your phone').", flush=True)
+        raise HTTPException(400, "We couldn't get that reel. It may be private or deleted. "
+                                 "Download it and upload the file instead.") from None
+    if (info.get("duration") or 0) > MAX_LINK_SECONDS:
+        raise HTTPException(400, f"That reel is too long. The limit is {MAX_LINK_SECONDS} seconds.")
+    files = [path for path in folder.iterdir() if path.suffix.lower() in MIME_TYPES]
+    if not files:
+        raise HTTPException(400, "We couldn't get that reel's video. Download it and upload the file instead.")
+    return files[0]
+
+
 @app.post("/analyze")
-def analyze(file: UploadFile = File(...), authorization: str | None = Header(None),
+def analyze(file: UploadFile | None = File(None), link: str = Form(""), authorization: str | None = Header(None),
             x_visitor: str | None = Header(None)):
+    """Takes a reel file, or an Instagram or TikTok link (from the phone's Share button) to download first."""
     check_password(authorization)
     number = next(numbers)
     if x_visitor:
@@ -85,17 +133,23 @@ def analyze(file: UploadFile = File(...), authorization: str | None = Header(Non
 
     def stop():  # True once the same visitor has sent a newer reel
         return bool(x_visitor) and newest.get(x_visitor) != number
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in MIME_TYPES:
-        raise HTTPException(400, f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
+    if not link:
+        if file is None:
+            raise HTTPException(400, "Pick a video first.")
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix not in MIME_TYPES:
+            raise HTTPException(400, f"Unsupported file type. Use {', '.join(MIME_TYPES)}.")
     folder = Path(tempfile.mkdtemp())
-    path = folder / f"reel{suffix}"
     try:
-        with path.open("wb") as out:
-            while chunk := file.file.read(1024 * 1024):
-                out.write(chunk)
-                if out.tell() > MAX_UPLOAD_BYTES:
-                    raise HTTPException(413, "This file is too big.")
+        if link:
+            path = download(link, folder)
+        else:
+            path = folder / f"reel{suffix}"
+            with path.open("wb") as out:
+                while chunk := file.file.read(1024 * 1024):
+                    out.write(chunk)
+                    if out.tell() > MAX_UPLOAD_BYTES:
+                        raise HTTPException(413, "This file is too big.")
         if not one_at_a_time.acquire(timeout=WAIT_SECONDS):
             raise HTTPException(503, "The local model is busy with another reel. Try again in a minute.")
     except HTTPException:

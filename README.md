@@ -150,6 +150,22 @@ Close the window to turn Local off again. `tailscale funnel --https=443 off` clo
 
 The laptop scores one reel at a time. A second visitor waits up to a minute, then gets "busy".
 
+### Share from your phone (Android)
+
+The website installs as an app, and then shows up in Instagram's and TikTok's **Share** menu. Sharing a reel
+sends its link; Render passes it to the laptop, which downloads the reel with `yt-dlp` (those sites block
+servers like Render) and checks it with Local. So it works only while `local_server.py` runs.
+
+1. On the laptop, once, from `backend/` with the venv on: `pip install -r requirements-local.txt`.
+2. On the phone, open the website in Chrome, tap the menu, **Add to Home screen**, **Install**.
+3. In Instagram, tap **Share** on a reel, then **ReelCheck** (it may be under **More** the first time).
+
+Pasting an Instagram or TikTok link into the website works too, with Local. `backend/links.py` accepts only
+real reel links and rebuilds them from their id, so the laptop never downloads anything else. If Instagram
+wants a login, export its cookies from a browser to a `cookies.txt` (outside the repo) and put its path in
+`.env` as `YTDLP_COOKIES=...`. Never commit that file: it signs in as you. The downloaded reel is deleted when
+the check ends, like uploads.
+
 ## The browser extension
 
 `extension/` puts a **ReelCheck** button on Instagram, TikTok and YouTube Shorts (Chrome or Edge). It's about

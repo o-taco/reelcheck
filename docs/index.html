@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ReelCheck</title>
 <meta name="description" content="See which persuasion techniques a short video uses, and where.">
+<meta name="theme-color" content="#004aad">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
 <script>
   // Put the backend's Render address here, with no slash at the end.
   const SERVER_URL = "https://reelcheck-zaxn.onrender.com";
@@ -243,7 +246,7 @@
       <p class="filename" id="filename"></p>
       <div class="meter" id="meter" hidden><i></i></div>
       <form class="link" id="link-form" novalidate>
-        <label for="link">Or paste a YouTube Shorts link</label>
+        <label for="link">Or paste a link: YouTube Shorts, or Instagram and TikTok with Local</label>
         <div><input id="link" type="url" inputmode="url" autocomplete="off" placeholder="youtube.com/shorts/…"><button id="link-go">Check</button></div>
       </form>
     </div>
@@ -265,7 +268,7 @@
   </section>
 </main>
 
-<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it. Shorts links play through YouTube. Results are saved in this browser only. <a href="how.html">How it works</a>.</footer>
+<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it. Shorts links play through YouTube. Instagram and TikTok links are downloaded by our laptop, which deletes the video after the check. Results are saved in this browser only. <a href="how.html">How it works</a>.</footer>
 <div id="tip" hidden></div>
 
 <script>
@@ -293,7 +296,8 @@ const el = (tag, className, text) => {
 };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const limits = { upload_mb: 50, video_seconds: 180 };
-// A reel is { file } for an upload or { short, seconds } for a YouTube Short, where short is its ID.
+// A reel is { file } for an upload, { short, seconds } for a YouTube Short (short is its ID), or { link } for an
+// Instagram or TikTok reel, which our laptop downloads (Local only).
 let videoUrl = null, busy = false, duration = 0, lastReel = null;
 let player = null;  // YouTube's player, while a Short is on screen
 let localOn = false;  // the laptop with the local model is on (from /info)
@@ -303,7 +307,7 @@ let localOn = false;  // the laptop with the local model is on (from /info)
 let healthChecks = 0;
 function checkHealth() {
   healthChecks += 1;
-  fetch(`${BACKEND_URL}/info`).then((r) => r.json()).then((health) => {  // not /health: ad blockers block that
+  return fetch(`${BACKEND_URL}/info`).then((r) => r.json()).then((health) => {  // not /health: ad blockers block that
     Object.assign(limits, health.limits);
     localOn = Boolean(health.local);
     $("local").classList.toggle("off", !localOn);
@@ -314,7 +318,7 @@ function checkHealth() {
     if (!localOn && healthChecks < 20) setTimeout(checkHealth, 30_000);
   });
 }
-checkHealth();
+const firstHealth = checkHealth();
 
 // "Uses heavy loaded words, clear emotional cues and mild selective edits. No exaggeration found."
 function describe(scores) {
@@ -396,6 +400,7 @@ function clearFrame() {
   player = null;
   $("video").hidden = true;
   $("video").removeAttribute("src");
+  $("frame").querySelector("iframe")?.remove();  // an Instagram or TikTok embed
   showEmpty(false);
 }
 
@@ -472,14 +477,43 @@ function openShort(id) {
   });
 }
 
+// Instagram and TikTok reel links. The server checks them again (backend/links.py): this only decides where they go.
+function reelLink(link) {
+  const insta = link.match(/instagram\.com\/(?:[\w.]+\/)?(?:reels?|p|tv)\/([\w-]{5,40})/);
+  if (insta) return { link: `https://www.instagram.com/reel/${insta[1]}/`, embed: `https://www.instagram.com/reel/${insta[1]}/embed/` };
+  const tiktok = link.match(/tiktok\.com\/@[\w.-]+\/video\/(\d{8,25})/);
+  if (tiktok) return { link: link.trim(), embed: `https://www.tiktok.com/embed/v2/${tiktok[1]}` };
+  if (/(?:vm|vt)\.tiktok\.com\/\w+|tiktok\.com\/t\/\w+/.test(link)) return { link: link.trim(), embed: null };
+  return null;
+}
+
+// Instagram and TikTok block servers like ours, so our laptop downloads these reels and Gemma checks them.
+function chooseReelLink({ link, embed }) {
+  if (!localOn) {
+    return setStatus("Instagram and TikTok links go to our laptop, and it's off right now. "
+      + "Save the reel and upload the file instead.", true);
+  }
+  document.querySelector('.methods input[value="local"]').checked = true;
+  clearFrame();
+  if (embed) {
+    const view = el("iframe");
+    Object.assign(view, { src: embed, title: "The reel", allow: "encrypted-media", loading: "lazy" });
+    $("frame").append(view);
+  } else {
+    showEmpty(true);
+  }
+  $("filename").textContent = link.replace(/^https?:\/\/(www\.)?/, "").split("?")[0];
+  $("link").value = "";
+  check({ link });
+}
+
 async function chooseLink(link) {
   if (busy) return;
+  const reel = reelLink(link);
+  if (reel) return chooseReelLink(reel);
   const id = shortId(link);
   if (!id) {
-    const text = /instagram|tiktok/i.test(link)
-      ? "We can't open Instagram or TikTok links. Download the reel and upload the file."
-      : "That isn't a YouTube Shorts link. It should look like youtube.com/shorts/…";
-    return setStatus(text, true);
+    return setStatus("That isn't a YouTube Shorts, Instagram or TikTok link.", true);
   }
   const method = document.querySelector(".methods :checked").value;
   if (method !== "direct") {
@@ -508,6 +542,23 @@ async function chooseLink(link) {
 }
 
 $("link-form").addEventListener("submit", (e) => { e.preventDefault(); chooseLink($("link").value); });
+
+// Installed as an app (manifest.webmanifest), ReelCheck is in Instagram's and TikTok's Share menu on Android.
+// A shared reel opens this page with its link in ?text= or ?url=.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+{
+  const shared = new URLSearchParams(location.search);
+  const words = ["url", "text", "title"].map((name) => shared.get(name) || "").join(" ");
+  const found = words.match(/https?:\/\/\S+/);
+  if (words.trim()) {
+    history.replaceState(null, "", location.pathname);  // so a reload doesn't check it again
+    if (!found) setStatus("That share didn't include a link. Share the reel itself, or paste its link below.", true);
+    else {
+      setStatus("Getting ready…");
+      firstHealth.then(() => chooseLink(found[0]));
+    }
+  }
+}
 
 $("file").addEventListener("change", (e) => { choose(e.target.files[0]); e.target.value = ""; });
 $("frame").addEventListener("click", () => { if (!$("frame").classList.contains("has-video")) $("file").click(); });
@@ -548,8 +599,9 @@ function setBusy(on) {
 const SAVED = "reelcheck-results";
 const MAX_SAVED = 50;
 
-async function savedKey({ file, short }, method) {
+async function savedKey({ file, short, link }, method) {
   if (short) return `${method}-youtube-${short}`;
+  if (link) return `${method}-link-${link}`;
   try {
     const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     return `${method}-${[...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -579,6 +631,8 @@ async function ask(reel, method, signal, onScores = () => {}) {
   if (reel.short) {
     body.append("link", `https://www.youtube.com/shorts/${reel.short}`);
     body.append("seconds", reel.seconds);
+  } else if (reel.link) {
+    body.append("link", reel.link);
   } else {
     body.append("file", reel.file);
   }
@@ -598,6 +652,9 @@ async function check(reel, fresh = false) {
   const method = document.querySelector(".methods :checked").value;
   if (reel.short && method !== "direct") {  // "Check it again" after switching methods
     return setStatus(`${METHODS[method]} needs the video file. Upload the reel, or switch to Direct.`, true);
+  }
+  if (reel.link && method !== "local") {
+    return setStatus("Instagram and TikTok links work only with Local. Switch back to Local, or upload the file.", true);
   }
   lastReel = reel;
   setBusy(true);

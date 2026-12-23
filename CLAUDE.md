@@ -16,6 +16,8 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
 - `backend/rubric.py`: the shared contract. Categories, prompt text, `validate_result`, `score_vector`.
 - `backend/video.py`: ffprobe helper and allowed file types.
 - `backend/youtube.py`: reads YouTube Shorts links and asks YouTube whether they really are Shorts.
+- `backend/links.py`: Instagram and TikTok reel links (the phone's Share button, Local only). Rebuilt from their id;
+  the laptop downloads them with yt-dlp (`requirements-local.txt`), never Render.
 - `backend/app.py`: FastAPI. Runs on Render's free plan (Docker, root directory `backend`), holds the API key.
 - `backend/compare.py`: kappa, F1, MAE. No sklearn, on purpose.
 - `backend/measure.py` + `direct_mllm.py --grounded`: the **GROUNDED** method. ffmpeg measures cuts, loudness

@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from direct_mllm import ModelBusy, ModelError, analyze_direct, analyze_short
+from links import reel_link
 from text_method import analyze_text
 from video import MIME_TYPES, BadVideo, probe_duration
 from youtube import check_is_short, short_id
@@ -174,26 +175,34 @@ def _visitor(ip):
     return hashlib.sha256(f"{os.getenv('LOCAL_SECRET', '')} {ip}".encode()).hexdigest()[:16]
 
 
-def _open_laptop(path, ip=""):
-    """Sends the reel to local_server.py. Gives back (connection, answer still arriving): close both after."""
+def _open_laptop(reel, ip=""):
+    """Sends the reel to local_server.py. Gives back (connection, answer still arriving): close both after.
+
+    reel is a file, or the clean address of an Instagram or TikTok reel (links.py) for the laptop to download.
+    """
     client = httpx2.Client(timeout=300)
+    headers = {**_password(), "X-Visitor": _visitor(ip)}
     try:
-        with path.open("rb") as video:  # the whole reel is sent before the answer starts
-            request = client.build_request("POST", f"{LOCAL_URL}/analyze", files={"file": (path.name, video)},
-                                           headers={**_password(), "X-Visitor": _visitor(ip)})
+        if isinstance(reel, str):
+            request = client.build_request("POST", f"{LOCAL_URL}/analyze", data={"link": reel}, headers=headers)
             answer = client.send(request, stream=True)
+        else:
+            with reel.open("rb") as video:  # the whole reel is sent before the answer starts
+                request = client.build_request("POST", f"{LOCAL_URL}/analyze", files={"file": (reel.name, video)},
+                                               headers=headers)
+                answer = client.send(request, stream=True)
     except BaseException:
         client.close()
         raise
     return client, answer
 
 
-def ask_laptop(path, ip):
+def ask_laptop(reel, ip):
     """The laptop's answer, passed on line by line: the scores first, then the result (see local_server.py)."""
     if not LOCAL_URL:
         raise ModelBusy(LOCAL_OFF)
     try:
-        client, answer = _open_laptop(path, ip)
+        client, answer = _open_laptop(reel, ip)
     except httpx2.HTTPError as error:
         local_checked["at"] = -1e9  # check again next time
         raise ModelBusy(LOCAL_OFF) from error
@@ -284,6 +293,13 @@ def analyze(request: Request, file: UploadFile | None = File(None),
 
 
 def analyze_link(request, link, seconds, method):
+    # Instagram and TikTok links: only the laptop can download them (they block servers like this one).
+    reel = reel_link(link)
+    if reel:
+        if method != "local":
+            raise HTTPException(400, "Instagram and TikTok links work only with Local, while our laptop is on. "
+                                     "Or download the reel and upload the file.")
+        return score(request, method, 0, None, reel)
     if method not in ("direct", "quick"):
         raise HTTPException(400, f"The {method} method needs the video file. "
                                  "Upload the reel, or switch to Direct.")
