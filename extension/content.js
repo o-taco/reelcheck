@@ -14,7 +14,7 @@ const CATEGORIES = [
   ["exaggeration", "Exaggeration"],
 ];
 const CHANNELS = { transcript: "Words", audio: "Sound", visual: "Visuals" };
-const METHOD_NAMES = { quick: "Quick look", direct: "Gemini", local: "Local" };
+const METHOD_NAMES = { quick: "Quick look", direct: "Gemini", local: "Local", zeroshot: "Zero-shot" };
 
 // The panel lives in a shadow root, so the site's styles can't reach it and ours can't leak out.
 const host = document.createElement("div");
@@ -31,6 +31,7 @@ root.innerHTML = `
     <div class="methods" role="radiogroup" aria-label="Method">
       <label><input type="radio" name="method" value="direct" checked> Gemini</label>
       <label><input type="radio" name="method" value="local" disabled> Local</label>
+      <label><input type="radio" name="method" value="zeroshot" disabled> Zero-shot</label>
     </div>
     <label class="auto"><input type="checkbox" name="auto" disabled> Auto: check every reel, and the next ones ahead (Local)</label>
     <label class="auto">Check ahead
@@ -51,6 +52,8 @@ root.innerHTML = `
       <label>LOCAL_SECRET <input type="password" name="secret" autocomplete="off"></label>
       <p>Only on the laptop that runs local_server.py: the extension then talks to it directly, which is
       faster and doesn't count toward the daily limit. Leave empty to go through the website's server.</p>
+      <p>Zero-shot (pretrained models, no LLM, first 30 s only) works while zeroshot/serve.py runs on this
+      laptop. Its results are not saved for Wrapped: it isn't calibrated yet.</p>
     </details>
     <footer>Rates the techniques, not whether the reel is true. AI makes mistakes.</footer>
   </section>`;
@@ -63,7 +66,8 @@ const finished = new Map();  // file address -> result: shown again on scrolling
 function remember(url, data) {  // a finished result: kept for this page, and saved for Wrapped
   finished.set(url, data);
   if (finished.size > 200) finished.delete(finished.keys().next().value);
-  saveForWrapped(data);
+  // Wrapped doesn't record methods, so uncalibrated zero-shot scores would mix into the feed profile
+  if (data.method !== "zeroshot") saveForWrapped(data);
 }
 
 // YouTube is one page that changes address, so the button shows only on Shorts.
@@ -125,10 +129,14 @@ $("input[name=secret]").addEventListener("change", async () => {
   askInfo();
 });
 
-function askInfo() {  // Local works only while our laptop is on
+function askInfo() {  // Local works only while our laptop is on, Zero-shot only while serve.py runs here
   if (!alive()) return;
   const port = chrome.runtime.connect();
-  port.onMessage.addListener(({ local }) => {
+  port.onMessage.addListener(({ local, zeroshot }) => {
+    const zs = $('input[value="zeroshot"]');
+    zs.disabled = !zeroshot;
+    if (!zeroshot && zs.checked) $('input[value="direct"]').checked = true;
+    zs.parentElement.title = zeroshot ? "" : "Off: run .\\win.ps1 serve.py in the zeroshot folder on this laptop.";
     const input = $('input[value="local"]');
     input.disabled = !local;
     if (!local && input.checked) $('input[value="direct"]').checked = true;

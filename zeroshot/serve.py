@@ -71,6 +71,12 @@ async def info():
                 "limits": {"upload_mb": 50, "video_seconds": MAX_SECONDS, "reels_per_day": 30}}
 
 
+@app.get("/zeroshot")
+async def alive():
+    """The extension asks this to know whether its Zero-shot button works (serve.py is running)."""
+    return {"status": "ok"}
+
+
 @app.post("/analyze")
 async def analyze(request: Request):
     body = await request.body()

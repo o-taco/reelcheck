@@ -3,7 +3,7 @@
 // manifest.json lists the server in host_permissions.
 //
 // The panel opens a port and sends { reel, method }. Answers come back on the same port:
-//   { kind: "info", local }                  whether the Local button works right now
+//   { kind: "info", local, zeroshot }        whether the Local and Zero-shot buttons work right now
 //   { kind: "scores", data }                  early scores: the quick look, or Local's before its evidence
 //   { kind: "result", data }                  the finished check
 //   { kind: "problem", message }              plain words for the visitor
@@ -13,6 +13,8 @@ const SERVER_URL = "https://reelcheck-zaxn.onrender.com";
 // On the laptop that runs local_server.py, with its password in the panel's settings, Local skips Render:
 // no upload to Render and back, and no daily limit. local_server.py only listens on this computer.
 const LAPTOP_URL = "http://127.0.0.1:7861";
+// Zero-shot runs only while zeroshot/serve.py runs on this computer (.\win.ps1 serve.py). Not through Render.
+const ZEROSHOT_URL = "http://127.0.0.1:7860";
 const laptopSecret = async () => (await chrome.storage.local.get("laptopSecret")).laptopSecret || "";
 const WAKING = "Can't reach the server. It may be waking up, so wait a minute and try again.";
 const GIVE_UP_MS = 5 * 60 * 1000;
@@ -34,7 +36,9 @@ chrome.runtime.onConnect.addListener((port) => {
         ? await fetch(`${LAPTOP_URL}/health`, { headers: { Authorization: `Bearer ${secret}` }, signal: stop.signal })
           .then((r) => r.json()).then((h) => h.status === "ok").catch(() => false)  // "loading" while Gemma starts
         : await fetch(`${SERVER_URL}/info`, { signal: stop.signal }).then((r) => r.json()).then((i) => i.local).catch(() => false);
-      send({ kind: "info", local: Boolean(local) });
+      const zeroshot = await fetch(`${ZEROSHOT_URL}/zeroshot`, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(2000)]) })
+        .then((r) => r.ok).catch(() => false);
+      send({ kind: "info", local: Boolean(local), zeroshot });
     }
     if (message.kind === "check") {
       const { reel, method } = message;
@@ -66,6 +70,7 @@ chrome.runtime.onConnect.addListener((port) => {
 
 // The same request the website makes. Always answers with { data } or { problem }.
 async function ask(reel, method, giveUpMs, stop, onScores = () => {}) {
+  if (method === "zeroshot") return askZeroShot(reel, giveUpMs, stop);
   const secret = method === "local" && await laptopSecret();
   const body = new FormData();
   body.append("method", method);
@@ -88,6 +93,22 @@ async function ask(reel, method, giveUpMs, stop, onScores = () => {}) {
   } catch (error) {
     if (error.name === "TimeoutError") return { problem: "This took too long, so we stopped. Try again." };
     return { problem: secret ? "Can't reach local_server.py on this laptop. Is it running?" : WAKING };
+  }
+}
+
+// serve.py answers the website's Text tab with zero-shot, so the reel goes there as method=text.
+async function askZeroShot(reel, giveUpMs, stop) {
+  const body = new FormData();
+  body.append("method", "text");
+  body.append("file", reel.file, reel.file.type.includes("webm") ? "reel.webm" : "reel.mp4");
+  try {
+    const response = await fetch(`${ZEROSHOT_URL}/analyze`, { method: "POST", body,
+                                                             signal: AbortSignal.any([stop, AbortSignal.timeout(giveUpMs)]) });
+    const data = await response.json().catch(() => ({}));
+    return response.ok && data.scores ? { data: { ...data, method: "zeroshot" } } : { problem: errorMessage(response.status, data.detail) };
+  } catch (error) {
+    if (error.name === "TimeoutError") return { problem: "This took too long, so we stopped. Try again." };
+    return { problem: "Can't reach the zero-shot server on this laptop. Run .\\win.ps1 serve.py in the zeroshot folder." };
   }
 }
 
