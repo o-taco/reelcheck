@@ -183,8 +183,10 @@ How it works:
 - **On the laptop itself**, put `LOCAL_SECRET` in the panel's *Laptop settings*: the extension then talks to
   `local_server.py` on 127.0.0.1 directly, which skips Render (faster, and no daily limit).
 - **Your feed, wrapped** (`wrapped.html`): every reel checked, printed as a receipt one part per tap (tap, Space
-  or the right arrow; the left side or left arrow goes back), each part on its own colour: what it found, your
-  feed type (from your averages), the top trick and its quotes, the priciest reel, when and where. At the end it
+  or the right arrow; the left side or left arrow goes back), each part on its own colour. It shows spreads, not
+  just the biggest numbers: how many reels sat at each level per category, your feed's mix (each reel counted once,
+  for the trick it used most) and the feed type that comes from it, the top trick's quotes, how points per reel
+  spread from 0 to 12 (middle reel, middle half), and the average through the day in 3 hour blocks. At the end it
   tears off, and a 1080x1920 share card downloads. `wrapped.html?example` prints made-up reels, labelled as an
   example, for demos. Only scores, evidence and summaries are kept, never the videos or their addresses.
   Downloaded reels are only held in memory while they're sent, and the laptop deletes its copy when the check

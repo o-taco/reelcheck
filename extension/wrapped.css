@@ -180,9 +180,24 @@ body {
   text-wrap: balance;
 }
 .quote { font-weight: 700; }
-.sq { display: inline-flex; gap: 3px; margin-right: 8px; vertical-align: -1px; }
-.sq b { width: 10px; height: 10px; border: 1.5px solid var(--ink); }
-.sq b.on { background: var(--c); }
+/* Distributions. A split bar is every reel at once, cut into its shares. */
+.cat { margin-bottom: 7px; }
+.stack { display: flex; height: 14px; margin: 3px 0 2px; border: 1.5px solid var(--ink); background: var(--paper); }
+.stack i + i { border-left: 1.5px solid var(--ink); }
+.paper h2 + .big + .stack { height: 22px; margin: 10px 0 10px; }
+.tally { height: 6px; width: var(--w); background: var(--c); margin-top: 1px; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 2px; font-size: 14px; }
+.key span, .named { display: inline-flex; align-items: center; gap: 6px; }
+.key i, .named i { width: 11px; height: 11px; border: 1.5px solid var(--ink); }
+/* Columns stand on a 2px ink baseline. Blue marks the one the field talks about. */
+.chart { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 92px; margin-top: 4px; border-bottom: 2px solid var(--ink); }
+.chart i { flex: 1; min-height: 2px; background: var(--ink); transform-origin: bottom; }
+.chart i.hi { background: var(--blue); }
+.chart i.lo { background: #b9b5ab; }
+.chart i.few { background: transparent; border: 1.5px dashed var(--ink); border-bottom: 0; }
+.chart .avg { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--blue); }
+.axis { display: flex; gap: 3px; margin: 3px 0 8px; font-size: 12px; color: var(--muted); }
+.axis span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; }
 .stamp {
   display: inline-block;
   margin: 10px 0 2px;

@@ -48,10 +48,48 @@ function num(value, { d = 0, pre = "", suf = "" } = {}) {
   Object.assign(span.dataset, { to: value, d, pre, suf });
   return span;
 }
-function squares(level, color) {
-  const box = el("span", "sq");
-  box.style.setProperty("--c", color);
-  for (let n = 1; n <= 3; n++) box.append(el("b", n <= level ? "on" : ""));
+// A colour mixed toward the paper: the lighter levels of a category. Plain hex, so the share card can use it too.
+function tint(hex, amount) {
+  const paper = [0xff, 0xfd, 0xf8];
+  const rgb = [1, 3, 5].map((i, k) => Math.round(paper[k] + (parseInt(hex.slice(i, i + 2), 16) - paper[k]) * amount));
+  return `rgb(${rgb.join(" ")})`;
+}
+const SHADES = [0, 0.3, 0.65, 1]; // None, Mild, Clear, Heavy
+// One bar split into slices, each as wide as its share. slices: [[share, colour, label], ...]
+function stack(slices) {
+  const bar = el("div", "stack");
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", slices.map(([f, , label]) => `${label} ${Math.round(f * 100)}%`).join(", "));
+  for (const [f, color] of slices) {
+    if (!f) continue;
+    const slice = el("i");
+    slice.style.flex = `${f} 0 0`;
+    slice.style.background = color;
+    bar.append(slice);
+  }
+  return bar;
+}
+const levelStack = (s, id) => stack(s.levels[id].map((f, l) => [f, tint(COLORS[id], SHADES[l]), LEVELS[l]]));
+// Columns from the paper's baseline. cols: [{value, label, tone}], tone "hi", "lo" or "few".
+function columns(cols, { avg, label }) {
+  const max = Math.max(...cols.map((c) => c.value), avg || 0, 1e-9);
+  const chart = el("div", "chart");
+  chart.setAttribute("role", "img");
+  chart.setAttribute("aria-label", label);
+  for (const c of cols) {
+    const col = el("i", c.tone || "");
+    col.style.height = `${(100 * c.value) / max}%`;
+    chart.append(col);
+  }
+  if (avg !== undefined) {
+    const line = el("b", "avg");
+    line.style.bottom = `${(100 * avg) / max}%`;
+    chart.append(line);
+  }
+  const axis = el("div", "axis");
+  for (const c of cols) axis.append(el("span", "", c.label || ""));
+  const box = el("div");
+  box.append(chart, axis);
   return box;
 }
 const day = (t) => new Date(t).toLocaleDateString("en", { month: "short", day: "numeric" });
@@ -60,13 +98,35 @@ const short = (text, max = 46) => (text.length > max ? `${text.slice(0, max - 1)
 
 // ---------- the numbers ----------
 
+// Everything here describes how the reels spread out, not just the biggest one: how many reels sat at each level,
+// how the points per reel are spread from 0 to 12, and how that changes through the day.
 function summarize(history) {
   const n = history.length;
+  const pct = (count) => Math.round((100 * count) / n);
   const average = Object.fromEntries(IDS.map((id) => [id, history.reduce((s, r) => s + (r.scores[id] || 0), 0) / n]));
-  const usedPct = Object.fromEntries(IDS.map((id) => [id, Math.round((100 * history.filter((r) => r.scores[id] >= 2).length) / n)]));
-  const share = Math.round((100 * history.filter((r) => IDS.some((id) => r.scores[id] >= 2)).length) / n);
-  const top = IDS.reduce((a, b) => (average[b] > average[a] ? b : a));
-  const kind = average[top] < 0.75 ? "clean" : IDS.filter((id) => average[id] >= 1.5).length >= 3 ? "combo" : top;
+  // For each category, the share of reels at None, Mild, Clear and Heavy.
+  const levels = Object.fromEntries(IDS.map((id) => [id, [0, 1, 2, 3].map((l) => history.filter((r) => (r.scores[id] || 0) === l).length / n)]));
+  const usedPct = Object.fromEntries(IDS.map((id) => [id, pct(history.filter((r) => r.scores[id] >= 2).length)]));
+  const share = pct(history.filter((r) => IDS.some((id) => r.scores[id] >= 2)).length);
+
+  // The feed's mix: each reel counts once, for the trick it used most (2 or more), or as clean.
+  // A tie splits the reel between the tied tricks, so no category wins just by being listed first.
+  const mix = { clean: 0, ...Object.fromEntries(IDS.map((id) => [id, 0])) };
+  for (const r of history) {
+    const most = Math.max(...IDS.map((id) => r.scores[id] || 0));
+    const tied = IDS.filter((id) => (r.scores[id] || 0) === most);
+    if (most < 2) mix.clean++;
+    else for (const id of tied) mix[id] += 1 / tied.length;
+  }
+  const combo = pct(history.filter((r) => IDS.filter((id) => r.scores[id] >= 2).length >= 3).length);
+  const top = IDS.reduce((a, b) => (mix[b] > mix[a] || (mix[b] === mix[a] && average[b] > average[a]) ? b : a));
+  const kind = mix.clean / n >= 0.5 ? "clean" : combo >= 25 ? "combo" : top;
+
+  // Points per reel, 0 to 12: how many reels got each, and the middle reel and middle half.
+  const totals = history.map(total).sort((a, b) => a - b);
+  const rank = (p) => totals[Math.round(p * (n - 1))];
+  const spread = Array.from({ length: 13 }, (_, k) => totals.filter((t) => t === k).length);
+  const middle = { low: rank(0.25), mid: rank(0.5), high: rank(0.75) };
 
   const counts = {};
   for (const r of history) {
@@ -82,26 +142,22 @@ function summarize(history) {
   const worst = history.reduce((a, b) => (total(b) > total(a) ? b : a));
   const worstTop = IDS.reduce((a, b) => (worst.scores[b] > worst.scores[a] ? b : a));
 
-  const byHour = {};
-  for (const r of history) (byHour[new Date(r.at).getHours()] ??= []).push(total(r));
-  const hours = Object.entries(byHour).filter(([, list]) => list.length >= 3)
-    .map(([h, list]) => [Number(h), list.reduce((a, b) => a + b, 0) / list.length]);
-  const hour = hours.length ? hours.reduce((a, b) => (b[1] > a[1] ? b : a)) : null;
-
-  const byDay = {};
-  for (const r of history) {
-    const name = new Date(r.at).toLocaleDateString("en", { weekday: "long" });
-    byDay[name] = (byDay[name] || 0) + 1;
-  }
-  const busiest = Object.entries(byDay).sort((a, b) => b[1] - a[1])[0];
+  // The day in eight 3 hour blocks: average points per reel in each. Blocks with fewer than 3 reels say too little.
+  const blocks = Array.from({ length: 8 }, (_, b) => {
+    const list = history.filter((r) => Math.floor(new Date(r.at).getHours() / 3) === b).map(total);
+    return { from: b * 3, count: list.length, avg: list.length ? list.reduce((a, c) => a + c, 0) / list.length : 0 };
+  });
+  const sure = blocks.filter((b) => b.count >= 3);
+  const hardest = sure.length >= 2 ? sure.reduce((a, b) => (b.avg > a.avg ? b : a)) : null;
 
   const sites = {};
   for (const r of history) sites[r.site] = (sites[r.site] || 0) + 1;
   const seconds = history.reduce((s, r) => s + (r.duration || 0), 0);
   const perReel = history.reduce((s, r) => s + total(r), 0) / n;
 
-  return { n, average, usedPct, share, top, kind, quotes, worst, worstTop, hour, busiest, seconds, perReel,
-           sites: Object.entries(sites).sort((a, b) => b[1] - a[1]),
+  return { n, average, levels, usedPct, share, mix, combo, top, kind, quotes, spread, middle, worst, worstTop,
+           blocks, hardest, seconds, perReel,
+           sites: Object.entries(sites).sort((a, b) => b[1] - a[1]).map(([site, count]) => [site, pct(count)]),
            from: day(history[0].at), to: day(history.at(-1).at) };
 }
 
@@ -138,58 +194,99 @@ function parts(s, example) {
   const found = el("div");
   found.append(el("h2", "", "Persuasion found"));
   for (const id of IDS) {
-    const name = el("span");
-    name.append(squares(Math.round(s.average[id]), COLORS[id]), NAMES[id]);
-    found.append(line(name, num(s.usedPct[id], { suf: "%" })));
+    const row = el("div", "cat");
+    row.append(line(NAMES[id], num(s.usedPct[id], { suf: "% clear" })), levelStack(s, id));
+    found.append(row);
   }
-  found.append(line("At least one, clearly", num(s.share, { suf: "%" }), "line sum"),
-               el("div", "muted", "Squares: the average level, out of 3. Percent: reels that used it clearly."));
+  const key = el("div", "key");
+  SHADES.forEach((shade, l) => {
+    const item = el("span");
+    const swatch = el("i");
+    swatch.style.background = tint(COLORS.exaggeration, shade);
+    item.append(swatch, LEVELS[l]);
+    key.append(item);
+  });
+  found.append(key, line("At least one, clearly", num(s.share, { suf: "%" }), "line sum"),
+               el("div", "muted", "Each bar is all your reels, split by level. Clear means a 2 or 3 out of 3."));
   list.push({ field: "blue", big: `${s.share}% of your feed pushed a trick`,
               small: "A 2 or 3 out of 3 in at least one category.", node: found });
 
+  // The mix: every reel once, by the trick it leaned on most.
+  const slices = [...IDS.map((id) => [s.mix[id] / s.n, COLORS[id], NAMES[id], id]),
+                  [s.mix.clean / s.n, "#fffdf8", "Clean", "clean"]];
   const who = el("div");
-  who.append(el("h2", "", "Your feed type"), el("p", "big", type[0]),
-             line(`Top: ${NAMES[s.top]}`, num(s.average[s.top], { d: 1, suf: " of 3" })));
+  who.append(el("h2", "", "Your feed type"), el("p", "big", type[0]), stack(slices));
+  for (const [f, color, label, id] of [...slices].sort((a, b) => b[0] - a[0])) {
+    const name = el("span", "named");
+    const swatch = el("i");
+    swatch.style.background = color;
+    name.append(swatch, id === "clean" ? "Clean (nothing clear)" : NAMES[id]);
+    who.append(line(name, num(Math.round(f * 100), { suf: "%" })));
+  }
+  who.append(el("div", "muted", "Each reel counted once, for the trick it used most (split when tied)."));
+  const leaned = Math.round((100 * s.mix[s.top]) / s.n);
+  const why = { clean: `${Math.round((100 * s.mix.clean) / s.n)}% of your reels used no trick clearly.`,
+                combo: `${s.combo}% of your reels clearly used three tricks or more at once.` }[s.kind]
+           || `${leaned}% of your reels leaned mostly on ${NAMES[s.top].toLowerCase()}.`;
   // The type spins through the others before it lands, on the receipt and then on the field.
-  list.push({ field: s.kind === "clean" ? "ink" : s.top, big: "You're", reveal: type[0], small: type[1], node: who });
+  list.push({ field: s.kind === "clean" ? "ink" : s.top, big: "You're", reveal: type[0], small: why, node: who });
 
   const trick = el("div");
   trick.append(el("h2", "", `Top trick: ${NAMES[s.top]}`));
-  if (s.quotes.length) for (const [text, times] of s.quotes) trick.append(line(el("span", "quote", `“${text}”`), num(times, { pre: "x" })));
-  else trick.append(el("div", "muted", "No quotes saved yet."));
+  if (s.quotes.length) {
+    const most = s.quotes[0][1];
+    for (const [text, times] of s.quotes) {
+      const row = el("div", "cat");
+      const bar = el("div", "tally");
+      bar.style.setProperty("--w", `${(100 * times) / most}%`);
+      bar.style.setProperty("--c", COLORS[s.top]);
+      row.append(line(el("span", "quote", `“${text}”`), num(times, { pre: "x" })), bar);
+      trick.append(row);
+    }
+  } else trick.append(el("div", "muted", "No quotes saved yet."));
   list.push({ field: s.top, big: NAMES[s.top], small: TRICKS[s.top], node: trick });
 
-  const worst = el("div");
-  const score = el("p", "big");
-  score.append(num(total(s.worst)), " / 12");
-  worst.append(el("h2", "", "Priciest item"), score);
-  for (const id of IDS) {
-    const name = el("span");
-    name.append(squares(s.worst.scores[id], COLORS[id]), NAMES[id]);
-    worst.append(line(name, LEVELS[s.worst.scores[id]] || "None"));
-  }
-  if (s.worst.summary) {
-    const said = el("div", "muted", s.worst.summary);
-    said.style.marginTop = "6px";
-    worst.append(said);
-  }
-  list.push({ field: s.worstTop, big: `${total(s.worst)} of 12 points in one reel`,
-              small: `On ${s.worst.site}, ${day(s.worst.at)}.`, node: worst });
+  // How hard each reel pushed: every reel as one of 13 columns, 0 to 12 points.
+  const { low, mid, high } = s.middle;
+  const spread = el("div");
+  spread.append(el("h2", "", "Points per reel"),
+    columns(s.spread.map((count, k) => ({ value: count, label: k % 3 === 0 ? String(k) : "",
+                                          tone: k === mid ? "hi" : k < low || k > high ? "lo" : "" })),
+            { label: `Reels by points out of 12. Middle reel ${mid}, middle half ${low} to ${high}.` }),
+    line("Middle reel", num(mid, { suf: " / 12" }), "line sum"),
+    line("Middle half of your reels", low === high ? `${low} / 12` : `${low} to ${high} / 12`),
+    line("No points at all", num(Math.round((100 * s.spread[0]) / s.n), { suf: "%" })),
+    line(`Hardest single reel, ${s.worst.site}`, `${total(s.worst)} / 12`),
+    el("div", "muted", "Blue: the middle reel. Black: the middle half. Grey: the rest."));
+  const pick = ["emotional_cues", "loaded_words", "exaggeration"].find((id) => id !== s.top);
+  list.push({ field: pick,
+              big: mid ? `Half your reels scored ${mid} or more` : "Half your reels scored nothing",
+              small: `Out of 12 points per reel. The middle half of your feed sat between ${low} and ${high}.`,
+              node: spread });
 
+  // Through the day: average points per reel in each 3 hour block, against the feed's own average.
   const when = el("div");
-  when.append(el("h2", "", "When and where"));
-  if (s.hour) when.append(line("Most persuaded hour", clock(s.hour[0])));
-  if (s.busiest) when.append(line("Busiest day", s.busiest[0]));
-  for (const [site, count] of s.sites) when.append(line(site, `${count} reels`));
+  when.append(el("h2", "", "Through the day"),
+    columns(s.blocks.map((b) => ({ value: b.avg, label: clock(b.from).replace(" ", "").toLowerCase(),
+                                   tone: b.count < 3 ? "few" : b === s.hardest ? "hi" : "" })),
+            { avg: s.perReel, label: "Average points per reel in each 3 hour block of the day." }),
+    el("div", "muted", "Average points per reel, every 3 hours. Dashed: your overall average. Outlined: under 3 reels."));
+  const sites = el("div");
+  sites.style.marginTop = "10px";
+  for (const [site, share] of s.sites) sites.append(line(site, num(share, { suf: "%" })));
+  when.append(sites);
+  const h = s.hardest;
   list.push({ field: "selective_edits",
-              big: s.hour ? `Hardest around ${clock(s.hour[0])}` : `Mostly on ${s.sites[0][0]}`,
-              small: s.hour ? "Reels you saw then scored highest, on average." : "Where your checked reels came from.",
+              big: h ? `Hardest from ${clock(h.from)} to ${clock((h.from + 3) % 24)}` : `Mostly on ${s.sites[0][0]}`,
+              small: h ? `Reels then averaged ${h.avg.toFixed(1)} points, against ${s.perReel.toFixed(1)} across your whole feed.`
+                       : "Check reels at more times of day to see how it changes.",
               node: when });
 
   const end = el("div");
   end.append(el("h2", "", "Total"),
              line("Average per reel", num(s.perReel, { d: 1, suf: " / 12" })),
-             line("Feed rating", LEVELS[Math.min(3, Math.round(s.perReel / 4))], "line sum"),
+             line("Middle reel", `${mid} / 12`),
+             line("Feed rating", LEVELS[Math.min(3, Math.round(mid / 4))], "line sum"),
              barcode(`${s.n}-${s.perReel.toFixed(2)}-${s.top}`),
              el("p", "logo thanks", "Thank you for scrolling"), el("div", "center muted", SITE));
   list.push({ field: "ink", big: "Thanks for scrolling", small: "Tear it off and share it.", node: end });
@@ -314,11 +411,18 @@ function liven(part, height, time) {
     const { to, d, pre, suf } = node.dataset;
     countUp(node, Number(to), { d: Number(d), pre, suf, delay: when(node), time: 750 });
   });
-  part.querySelectorAll(".sq").forEach((box) => {
-    [...box.querySelectorAll("b.on")].forEach((square, j) => {
-      square.animate([{ backgroundColor: "transparent", transform: "scale(0.3)" }, { transform: "scale(1.3)", offset: 0.6 }, {}],
-                     { duration: 320, delay: when(box) + 150 + j * 110, easing: OUT, fill: "backwards" });
+  // Split bars and tallies wipe in from the left; columns grow up from the baseline one after another.
+  part.querySelectorAll(".stack, .tally").forEach((bar) => {
+    bar.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }],
+                { duration: 700, delay: when(bar) + 120, easing: OUT, fill: "backwards" });
+  });
+  part.querySelectorAll(".chart").forEach((chart) => {
+    [...chart.querySelectorAll("i")].forEach((col, i) => {
+      col.animate([{ transform: "scaleY(0)" }, { transform: "scaleY(1.08)", offset: 0.7 }, { transform: "none" }],
+                  { duration: 480, delay: when(chart) + 100 + i * 45, easing: OUT, fill: "backwards" });
     });
+    chart.querySelector(".avg")?.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }],
+      { duration: 600, delay: when(chart) + 100 + chart.children.length * 45, easing: OUT, fill: "backwards" });
   });
   part.querySelectorAll(".code rect").forEach((bar, i) => {
     bar.animate([{ transform: "scaleY(0)" }, { transform: "none" }],
@@ -576,18 +680,28 @@ async function shareCard(s, field, example) {
   c.textAlign = "left";
   dashes(740);
 
+  // A split bar: slices [[share, colour], ...] side by side, ink lines between them.
+  const bar = (x, y, w, h, slices) => {
+    c.fillStyle = "#fffdf8";
+    c.fillRect(x, y, w, h);
+    let at = x;
+    c.strokeStyle = "#141414"; c.lineWidth = 3;
+    slices.filter(([f]) => f).forEach(([f, color], i) => {
+      c.fillStyle = color;
+      c.fillRect(at, y, f * w, h);
+      if (i) { c.beginPath(); c.moveTo(at, y); c.lineTo(at, y + h); c.stroke(); }
+      at += f * w;
+    });
+    c.strokeRect(x, y, w, h);
+  };
+
   IDS.forEach((id, i) => {
     const y = 812 + i * 64;
-    const level = Math.round(s.average[id]);
-    for (let n = 0; n < 3; n++) {
-      c.fillStyle = n < level ? COLORS[id] : "#fffdf8";
-      c.fillRect(inLeft + n * 30, y - 26, 22, 22);
-      c.strokeStyle = "#141414"; c.lineWidth = 3;
-      c.strokeRect(inLeft + n * 30, y - 26, 22, 22);
-    }
     font(400, 38);
     c.fillStyle = "#141414";
-    c.fillText(NAMES[id], inLeft + 108, y);
+    c.fillText(NAMES[id], inLeft, y);
+    bar(500, y - 28, 260, 28, s.levels[id].map((f, l) => [f, tint(COLORS[id], SHADES[l])]));
+    c.fillStyle = "#141414";
     c.textAlign = "right"; c.fillText(`${s.usedPct[id]}%`, inRight, y); c.textAlign = "left";
   });
   row(1080, "At least one, clearly", `${s.share}%`, 700);
@@ -596,15 +710,17 @@ async function shareCard(s, field, example) {
   font(900, 40, true);
   c.fillStyle = "#141414";
   c.fillText("MY FEED TYPE", inLeft, 1198);
-  fit(TYPES[s.kind][0].toUpperCase(), inLeft, 1300, inRight - inLeft);
-  dashes(1350);
-  row(1418, "Average per reel", `${s.perReel.toFixed(1)} / 12`, 700);
+  fit(TYPES[s.kind][0].toUpperCase(), inLeft, 1296, inRight - inLeft);
+  bar(inLeft, 1318, inRight - inLeft, 34, [...IDS.map((id) => [s.mix[id] / s.n, COLORS[id]]), [s.mix.clean / s.n, "#fffdf8"]]);
+  dashes(1390);
+  row(1448, "Middle reel", `${s.middle.mid} / 12`, 700);
 
   let seed = s.n;
+  c.fillStyle = "#141414";
   for (let x = inLeft; x < inRight - 6;) {
     seed = (seed * 1103515245 + 12345) >>> 0;
     const w = 3 + (seed % 3) * 3;
-    c.fillRect(x, 1458, w, 90);
+    c.fillRect(x, 1480, w, 76);
     x += w + 4 + ((seed >> 4) % 3) * 3;
   }
   c.textAlign = "center";
