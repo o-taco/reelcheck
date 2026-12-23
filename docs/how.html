@@ -273,14 +273,6 @@
   .tiles .num.high { color: var(--blue); }
   .tiles small { display: block; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; }
 
-  /* dropped ideas */
-  .dropped { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 44px; }
-  .dropped article { position: relative; border: var(--rule); background: var(--paper); padding: 22px 22px 26px; }
-  .dropped h3 { font-size: 30px; margin-bottom: 10px; padding-right: 110px; }
-  .dropped .why { margin-top: 14px; padding-top: 14px; border-top: var(--thin); }
-  .stamp { position: absolute; top: 18px; right: 16px; padding: 4px 10px; border: 3px solid var(--ink); font-weight: 900; font-stretch: 70%; font-size: 22px; text-transform: uppercase; transform: rotate(-8deg) scale(1.8); opacity: 0; transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1), opacity 0.2s; }
-  .in .stamp, .stamp.in { transform: rotate(-8deg); opacity: 1; transition-delay: 0.5s; }
-
   /* zero-shot */
   .models { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 44px; border: var(--rule); background: var(--paper); }
   .models div { padding: 16px 18px 18px; border-left: var(--thin); border-top: var(--thin); }
@@ -290,6 +282,29 @@
   .models b { display: block; margin-top: 4px; font-size: 17px; line-height: 1.25; }
   .models div.rules-cell { background: var(--ink); color: var(--ground); }
   .models div.rules-cell small { color: var(--sky); }
+
+  /* head to head: Text vs Local */
+  .duel-head { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: end; margin-top: 56px; }
+  .duel-head h3 { font-size: clamp(34px, 4.6vw, 60px); max-width: 16ch; }
+  .duel-head h3 em { font-style: normal; color: var(--blue); }
+  .duel-key { display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 600; }
+  .duel-key i { display: inline-block; width: 22px; height: 12px; margin-right: 8px; vertical-align: -1px; }
+  .duel { margin-top: 20px; border: var(--rule); background: var(--paper); }
+  .duel-row { display: grid; grid-template-columns: 150px 1fr; border-top: var(--thin); }
+  .duel-row:first-child { border-top: 0; }
+  .duel-row > b { padding: 14px 16px; border-right: var(--thin); font-size: 17px; line-height: 1.2; }
+  .duel-row > b small { display: block; font-weight: 400; color: var(--muted); font-size: 14px; }
+  .bars { padding: 12px 70px 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .bars div { position: relative; height: 22px; width: var(--w); background: var(--c); transform: scaleX(0); transform-origin: left; transition: transform 1s var(--ease); }
+  .duel.in .bars div { transform: none; }
+  .duel.in .bars div:nth-child(2) { transition-delay: 0.15s; }
+  .duel.in .bars div:nth-child(3) { transition-delay: 0.3s; }
+  .bars div span { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); font-weight: 900; font-stretch: 70%; font-size: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bars .t { --c: var(--blue); } .bars .ls { --c: var(--ink); }
+  .bars .ld { --c: repeating-linear-gradient(135deg, #8a857a 0 5px, #c9c3b6 5px 10px); background: var(--c); }
+  .duel-notes { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 20px; border: var(--thin); background: var(--paper); }
+  .duel-notes p { padding: 14px 16px; border-left: var(--thin); font-size: 15px; }
+  .duel-notes p:first-child { border-left: 0; }
 
   /* kappa scale */
   .kappa { position: relative; margin: 72px 0 12px; height: 18px; background: linear-gradient(90deg, var(--faint), var(--faint)); border: var(--thin); }
@@ -331,6 +346,9 @@
   .next h3 { font-size: 30px; padding-bottom: 10px; border-bottom: var(--rule); margin-bottom: 4px; }
   .next li { padding: 14px 0; border-bottom: var(--thin); }
   .next li b { display: block; }
+  .gain { display: inline-block; margin-bottom: 6px; padding: 2px 8px; background: var(--blue); color: #fff; font-size: 18px; text-transform: uppercase; letter-spacing: 0.01em; }
+  .hgroup { margin: 18px 0 4px; padding-top: 12px; border-top: var(--rule); font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .chart h3 + .hgroup { margin-top: 0; }
   .cta { display: inline-block; margin-top: 40px; padding: 12px 26px; border: 2px solid var(--blue); background: var(--blue); color: #fff; font-weight: 700; text-decoration: none; font-size: 19px; }
   .cta:hover { background: var(--blue-dark); border-color: var(--blue-dark); }
 
@@ -347,8 +365,7 @@
     .models div:nth-child(odd) { border-left: 0 !important; }
     .models div:nth-child(-n+2) { border-top: 0 !important; }
     .split, .next { grid-template-columns: 1fr; }
-    .dropped, .ship, .tiles, .facts { grid-template-columns: 1fr; }
-    .dropped { gap: 20px; }
+    .ship, .tiles, .facts { grid-template-columns: 1fr; }
     .ship > div, .tiles > div, .facts div { border-left: 0; border-top: var(--thin); }
     .ship > div:first-child, .tiles > div:first-child, .facts div:first-child { border-top: 0; }
     .big-speed { grid-template-columns: auto auto; }
@@ -386,6 +403,12 @@
     .wire::after { animation: none; display: none; }
     .stack-key { display: none; }
     .hbar { grid-template-columns: 1fr; gap: 6px; }
+    .duel-head { grid-template-columns: 1fr; }
+    .duel-row { grid-template-columns: 1fr; }
+    .duel-row > b { border-right: 0; border-bottom: var(--thin); }
+    .duel-notes { grid-template-columns: 1fr; }
+    .duel-notes p { border-left: 0; border-top: var(--thin); }
+    .duel-notes p:first-child { border-top: 0; }
     .kpin span em { display: none; }
     .klist { display: block; }
     .honest { grid-template-columns: 1fr; }
@@ -398,8 +421,7 @@
     .reveal, .reveal.in { clip-path: none; transform: none; transition: none; }
     .card.flip .cell, .card.flip .sentence, .node { animation: none; }
     .wire::after { animation: none; opacity: 1; left: 12px; }
-    .frames i, .cut, .wave path, .zone, .mark, .verdict, .hbar .fill, .stack div, .stamp, .kpin, .code .line { transition: none !important; }
-    .stamp { transform: rotate(-8deg); opacity: 1; }
+    .frames i, .cut, .wave path, .zone, .mark, .verdict, .hbar .fill, .stack div, .kpin, .code .line { transition: none !important; }
   }
 </style>
 </head>
@@ -575,11 +597,15 @@
   <div class="wrap">
     <div class="chart reveal">
       <h3 class="display">Time to first scores, same 19-second reel</h3>
+      <p class="hgroup">Gemini, through Google’s API</p>
       <div class="hbar"><span>Before: one model, then a backup</span><div class="track-bar"><i class="fill" style="--w:100%"></i><b class="num val inside" style="--w:100%">174 s</b></div></div>
       <div class="hbar"><span>Gemini 3.8 Flash alone</span><div class="track-bar"><i class="fill" style="--w:62%"></i><b class="num val" style="--w:62%">108 s</b></div></div>
-      <div class="hbar"><span>Flash-Lite, no thinking</span><div class="track-bar"><i class="fill now" style="--w:1.4%"></i><b class="num val" style="--w:1.4%">1.7–2.5 s</b></div></div>
       <div class="hbar"><span><b>Flash-Lite, medium thinking (what the site uses)</b></span><div class="track-bar"><i class="fill now" style="--w:5.3%"></i><b class="num val" style="--w:5.3%">5.4–9.2 s</b></div></div>
-      <p class="small muted" style="margin-top:14px">Measured on our computer. The quick and careful models gave the same score 9 times out of 12, and the other 3 were one point apart.</p>
+      <p class="hgroup">On our laptop, no API</p>
+      <div class="hbar"><span>Local, quick look (16 frames)</span><div class="track-bar"><i class="fill now" style="--w:1.7%"></i><b class="num val" style="--w:1.7%">~3 s</b></div></div>
+      <div class="hbar"><span>Local, full check, scores ready</span><div class="track-bar"><i class="fill now" style="--w:2.7%"></i><b class="num val" style="--w:2.7%">4.7 s</b></div></div>
+      <div class="hbar"><span><b>Text, no language model, scores and evidence</b></span><div class="track-bar"><i class="fill now" style="--w:2.8%"></i><b class="num val" style="--w:2.8%">4.9 s</b></div></div>
+      <p class="small muted" style="margin-top:14px">Gemini times include waiting in line at Google. Laptop times are on its RTX 4060 with the models already loaded, from separate runs. Nothing on our laptop waits for anyone else’s server.</p>
     </div>
   </div>
 </section>
@@ -618,26 +644,12 @@
   </div>
 </section>
 
-<!-- 07 DROPPED -->
-<section class="band paper" id="dropped">
-  <div class="wrap">
-    <p class="kicker reveal"><b>07</b>What didn’t work</p>
-    <h2 class="display reveal d1">Ideas we tested and threw out</h2>
-    <p class="intro reveal d2">Each of these sounded good. We measured it on 34 reels, and the numbers said no.</p>
-    <div class="dropped">
-      <article class="reveal d1"><span class="stamp">Dropped</span><h3 class="display">A two-step cascade</h3><p>Quick look first; run the full check only when the model isn’t sure. Big platforms moderate posts this way.</p><p class="why"><b>The model is almost never sure.</b> Its least-sure score was under 75% on 33 of 34 reels, so nearly every reel needed both steps, which made it slower than one full run.</p></article>
-      <article class="reveal d2"><span class="stamp">Dropped</span><h3 class="display">Four frames per picture</h3><p>Tile frames 2 by 2, since each picture costs about 60 ms whatever its size.</p><p class="why"><b>It saved 0.7 s and changed the scores on 15 of 34 reels.</b> The edges between tiles probably looked like cuts: selective-edit agreement fell from 0.29 to 0.05.</p></article>
-      <article class="reveal d3"><span class="stamp">Off</span><h3 class="display">Letting Gemma think</h3><p>Turn on the model’s step-by-step reasoning before it scores.</p><p class="why"><b>Almost 3 times slower, and it scored jokes as exaggeration</b>, though the rubric says obvious jokes don’t count. It’s still a setting: <code>LOCAL_THINKING=on</code>.</p></article>
-    </div>
-  </div>
-</section>
-
-<!-- 08 ZERO-SHOT -->
+<!-- 07 TEXT -->
 <section class="band" id="zeroshot">
   <div class="wrap">
-    <p class="kicker reveal"><b>08</b>Raymond’s method</p>
+    <p class="kicker reveal"><b>07</b>Raymond’s method</p>
     <h2 class="display reveal d1">Text: nine small models and a set of rules</h2>
-    <p class="intro reveal d2">The TEXT method asks: can ready-made, single-purpose models do the job with no LLM, no API and no training? Each one hears or sees one thing, and rules we wrote turn their outputs into the four scores. About 3 to 12 seconds per 30-second clip, on a plain CPU.</p>
+    <p class="intro reveal d2">The TEXT method asks: can ready-made, single-purpose models do the job with no LLM, no API and no training? Each one hears or sees one thing, and rules we wrote turn their outputs into the four scores. It runs on a plain CPU, and on our laptop’s graphics card it’s now about as fast as Local.</p>
     <div class="models reveal d3">
       <div><small>Speech or not</small><b>Silero VAD</b></div>
       <div><small>Words and their times</small><b>faster-whisper</b></div>
@@ -652,13 +664,34 @@
       <div class="rules-cell"><small>Calibrated on</small><b>Clips that are not in the final test</b></div>
       <div class="rules-cell"><small>Speed trick</small><b>Demucs runs only where CLAP hears music</b></div>
     </div>
+    <div class="duel-head reveal">
+      <h3 class="display">Nine small models keep up with <em>a whole AI language model</em></h3>
+      <div class="duel-key" aria-hidden="true">
+        <span><i style="background:var(--blue)"></i>Text, everything done</span>
+        <span><i style="background:var(--ink)"></i>Local, scores ready</span>
+        <span><i style="background:repeating-linear-gradient(135deg,#8a857a 0 5px,#c9c3b6 5px 10px)"></i>Local, with evidence</span>
+      </div>
+    </div>
+    <div class="duel reveal d1" role="table" aria-label="Seconds per reel, Text versus Local, on the same laptop GPU">
+      <div class="duel-row" role="row"><b role="rowheader">TRUMP<small>8 s reel</small></b><div class="bars" role="cell">
+        <div class="t" style="--w:23.3%"><span>2.8 s</span></div><div class="ls" style="--w:25.8%"><span>3.1 s</span></div><div class="ld" style="--w:61.7%"><span>7.4 s</span></div></div></div>
+      <div class="duel-row" role="row"><b role="rowheader">CLAUDE<small>7 s reel</small></b><div class="bars" role="cell">
+        <div class="t" style="--w:49.2%"><span>5.9 s</span></div><div class="ls" style="--w:28.3%"><span>3.4 s</span></div><div class="ld" style="--w:33.3%"><span>4.0 s</span></div></div></div>
+      <div class="duel-row" role="row"><b role="rowheader">TATE<small>19 s reel</small></b><div class="bars" role="cell">
+        <div class="t" style="--w:40.8%"><span>4.9 s</span></div><div class="ls" style="--w:39.2%"><span>4.7 s</span></div><div class="ld" style="--w:100%"><span>12.0 s</span></div></div></div>
+    </div>
+    <div class="duel-notes reveal d2">
+      <p><b>Evidence included.</b> Text finishes everything in one go. Local has its scores about as fast, then spends another 1–8 s writing evidence.</p>
+      <p><b>Short reels only.</b> Text reads the first 30 s of a reel; Local watches all of it. On 45–90 s news reels Local took 10–21 s in total.</p>
+      <p><b>Not a race we can run live.</b> Both share the laptop’s 8 GB GPU, so Local’s times come from an earlier run on the same machine, models loaded.</p>
+    </div>
   </div>
 </section>
 
-<!-- 09 MEASURING -->
+<!-- 08 MEASURING -->
 <section class="band paper" id="measuring">
   <div class="wrap">
-    <p class="kicker reveal"><b>09</b>Is it right?</p>
+    <p class="kicker reveal"><b>08</b>Is it right?</p>
     <h2 class="display reveal d1">Measured against people</h2>
     <p class="intro reveal d2">We label reels by hand in our own labeling tool, then compare each method with our labels using Cohen’s kappa: 1 means perfect agreement, 0 means no better than guessing. We wrote the statistics ourselves in <code>compare.py</code> so we can explain every line.</p>
     <div class="chart reveal d3" id="kappa-chart">
@@ -681,10 +714,10 @@
   </div>
 </section>
 
-<!-- 10 SHIPPING -->
+<!-- 09 SHIPPING -->
 <section class="band" id="shipping">
   <div class="wrap">
-    <p class="kicker reveal"><b>10</b>Shipping it</p>
+    <p class="kicker reveal"><b>09</b>Shipping it</p>
     <h2 class="display reveal d1">From a script to your feed</h2>
     <div class="ship reveal d2">
       <div><h3 class="display">The website</h3><ul>
@@ -715,21 +748,24 @@
   </div>
 </section>
 
-<!-- 11 NEXT -->
+<!-- 10 NEXT -->
 <section class="band paper" id="next">
   <div class="wrap">
-    <p class="kicker reveal"><b>11</b>Honest about the gaps</p>
-    <h2 class="display reveal d1">What we don’t know yet</h2>
+    <p class="kicker reveal"><b>10</b>Where it goes next</p>
+    <h2 class="display reveal d1">Room to get sharper, and faster</h2>
+    <p class="intro reveal d2">Because we measured every step, we know where the gains are. Each idea below starts from a number on this page.</p>
     <div class="next">
-      <div class="reveal d2"><h3 class="display">Open questions</h3><ul>
-        <li><b>Which method is most accurate</b><span class="muted">We have 12 labeled reels and one labeler so far. That’s too few to rank four methods.</span></li>
-        <li><b>Can Local be fixed on news?</b><span class="muted">It gave 1 2 2 1 to 6 of 20 news reels: a default answer, not judgment.</span></li>
-        <li><b>How Gemini does on the same news reels</b><span class="muted">Not run yet. The free tier allows 20 requests a day per model.</span></li>
+      <div class="reveal d2"><h3 class="display">More accurate</h3><ul>
+        <li><span class="gain num">12 reels · 1 labeler</span><b>A second labeler</b><span class="muted">Two people labeling alone and agreeing at kappa 0.6 or better makes every accuracy number on this page trustworthy.</span></li>
+        <li><span class="gain num">thresholds at 0.5</span><b>Calibrate Text</b><span class="muted">Its thresholds are still the default. Tuning them on labeled clips outside the final test is the cheapest gain we have.</span></li>
+        <li><span class="gain num">0.67 Shorts · 0.3 news</span><b>Fine-tune Gemma (LoRA)</b><span class="muted">Local treats normal news editing as removing context. Training it on our own labels targets exactly that.</span></li>
+        <li><span class="gain num">answers known</span><b>Training reels we build ourselves</b><span class="muted"><code>training/build.py</code> makes reels with ffmpeg (meme captions, a computer voice, jump cuts, bass drops, zooms) whose right scores are known, toward the few hundred examples fine-tuning needs.</span></li>
       </ul></div>
-      <div class="reveal d3"><h3 class="display">Next</h3><ul>
-        <li><b>Synthetic training reels</b><span class="muted"><code>training/build.py</code> builds reels whose right answer is known: meme captions, a computer voice, jump cuts, bass drops and zooms, put together with ffmpeg.</span></li>
-        <li><b>Fine-tune Gemma (LoRA)</b><span class="muted">The tool for accuracy, once we have a few hundred labeled reels.</span></li>
-        <li><b>FYP Wrapped</b><span class="muted">Score vectors, clustered with k-means, become a shareable profile of your feed.</span></li>
+      <div class="reveal d3"><h3 class="display">Faster</h3><ul>
+        <li><span class="gain num">~4 s per reel</span><b>Skip ffmpeg in the extension</b><span class="muted">The browser has already decoded the frames it’s playing, so Local’s slowest preparation step can disappear.</span></li>
+        <li><span class="gain num">1–2 s after the reel ends</span><b>Read the reel while it plays</b><span class="muted">llama.cpp keeps what it has already read, so feeding the reel in chunks as it plays could have scores ready almost as it finishes.</span></li>
+        <li><span class="gain num">up to 0.5 s</span><b>Reuse the rubric</b><span class="muted">A reel sent twice is read in 0.04 s, but the ~1,000-token rubric isn’t reused yet when the frames after it change.</span></li>
+        <li><span class="gain num">~60 ms a frame</span><b>Spend frames where they matter</b><span class="muted">Each picture costs the same whatever its size, so the frame count is the lever. 16 frames already gives a 3.5 s quick look.</span></li>
       </ul></div>
     </div>
     <a class="cta" href="./">Check a reel yourself</a>
@@ -787,7 +823,7 @@ function countUp(el) {
 }
 // Position on screen, not IntersectionObserver: Chrome counts a hidden element's own
 // clip-path there, so a fully clipped element always reads as 0% visible.
-let waiting = [...document.querySelectorAll(".reveal, .chart, .stack, .code")];
+let waiting = [...document.querySelectorAll(".reveal, .chart, .stack, .code, .duel")];
 function reveal() {
   if (!waiting.length) return;
   const line = innerHeight * 0.9;
@@ -905,7 +941,7 @@ const METHODS = [
            ["Rules", "Our thresholds", "Calibrated on clips outside the test", 1],
            ["Out", "0–3 per category", "Same result format, so compare.py reads it"]],
     facts: [["Why it exists", "A check that every part is explainable, with no language model making the call."],
-            ["Speed", "3–12 s per 30 s clip on a desktop CPU. Too heavy for our 512 MB server, so the Text tab runs it from our own computer (serve.py)."],
+            ["Speed", "About as fast as Local on our laptop GPU (2.8–5.9 s on short reels), 3–12 s on a CPU. Too heavy for our 512 MB server, so the Text tab runs it from our own computer (serve.py)."],
             ["What we found", "It and Local agree barely better than chance (kappa about 0.1)."]] },
 ];
 const tabs = document.getElementById("tabs");
