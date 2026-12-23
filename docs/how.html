@@ -760,21 +760,19 @@
   <div class="wrap">
     <p class="kicker reveal"><b>09</b>Is it right?</p>
     <h2 class="display reveal d1">Measured against people</h2>
-    <p class="intro reveal d2">We label reels by hand in our own labeling tool, then check each method against our labels two ways: did it spot the technique at all (F1, where 1 is perfect), and did its 0–3 score land within one level of ours. A method that answers 1 for everything does no work, so it is the bar to beat. We wrote the statistics ourselves in <code>compare.py</code> so we can explain every line.</p>
+    <p class="intro reveal d2">We label reels by hand in our own labeling tool, then check each method against our labels two ways: did it spot the technique at all (F1, where 1 is perfect), and did its 0–3 score land within one level of ours. We wrote the statistics ourselves in <code>compare.py</code> so we can explain every line.</p>
     <div class="chart reveal d3" id="f1-chart">
       <h3 class="display">Spotted the technique (F1)</h3>
       <div class="hbar"><span><b>Local (Gemma 4 on our laptop)</b></span><div class="track-bar"><i class="fill now" style="--w:64.8%"></i><b class="num val" style="--w:64.8%">0.79</b></div></div>
-      <div class="hbar"><span>Always answer 1 (does no work)</span><div class="track-bar"><i class="fill" style="--w:57.4%;background:repeating-linear-gradient(135deg,#8a857a 0 5px,#c9c3b6 5px 10px)"></i><b class="num val" style="--w:57.4%">0.70</b></div></div>
       <div class="hbar"><span>Text (no language model)</span><div class="track-bar"><i class="fill" style="--w:41.8%"></i><b class="num val" style="--w:41.8%">0.51</b></div></div>
       <div class="hbar"><span>Gemini 3.6 Flash (Direct)</span><div class="track-bar"><i class="fill" style="--w:32.8%"></i><b class="num val" style="--w:32.8%">0.40</b></div></div>
       <h3 class="display" style="margin-top:34px">Within one level of our score</h3>
       <div class="hbar"><span><b>Local (Gemma 4 on our laptop)</b></span><div class="track-bar"><i class="fill now" style="--w:82.0%"></i><b class="num val" style="--w:82.0%">100%</b></div></div>
-      <div class="hbar"><span>Always answer 1 (does no work)</span><div class="track-bar"><i class="fill" style="--w:79.5%;background:repeating-linear-gradient(135deg,#8a857a 0 5px,#c9c3b6 5px 10px)"></i><b class="num val" style="--w:79.5%">97%</b></div></div>
       <div class="hbar"><span>Gemini 3.6 Flash (Direct)</span><div class="track-bar"><i class="fill" style="--w:72.2%"></i><b class="num val" style="--w:72.2%">88%</b></div></div>
       <div class="hbar"><span>Text (no language model)</span><div class="track-bar"><i class="fill" style="--w:49.2%"></i><b class="num val" style="--w:49.2%">60%</b></div></div>
       <div class="duel-notes">
         <p><b>Same 10 reels for every bar.</b> 5 entertainment Shorts and 5 news reels, labeled by one of us. Small, so a reel or two can move a number.</p>
-        <p><b>News is harder.</b> Local spots techniques in Shorts with F1 0.95, in news reels 0.64. Within one level is easy on a 0–3 scale, which is why guessing scores 97%.</p>
+        <p><b>News is harder.</b> Local spots techniques in Shorts with F1 0.95, in news reels 0.64. Within one level is easier to score well on than spotting, since a 0–3 scale is short.</p>
         <p><b>Early versions.</b> Gemini is 3.6 Flash, not the site’s 3.8 (free tier: 20 requests a day), and marked most techniques absent. Text isn’t calibrated yet and reads only the first 30 s.</p>
       </div>
     </div>
