@@ -167,17 +167,25 @@ How it works:
 - If it can't find or download the file, it falls back to recording the reel while it plays from the start,
   with sound (even muted), until it loops. Then you wait the reel's length plus the check.
 - YouTube Shorts with Gemini skip both: the server takes the link, like the website does.
-- **Auto (Local)**: every reel is checked, and the next two in the feed are checked *before you reach them*
+- **Auto (Local)**: every reel is checked, and the next ones in the feed are checked *before you reach them*
   (the page's data lists the reels it has loaded, in order), so results are ready the moment a reel starts.
   Scroll on and a check that's no longer wanted stops, here and on the laptop (`local_server.py` keeps only
-  each visitor's newest reel). It never records, so a reel whose file can't be found is skipped.
+  each visitor's newest reel). It never records, so a reel whose file can't be found is skipped; a reel that
+  failed is tried again after 30 s.
+- **Check ahead** (2, 5 or 10 reels, in the panel): how far past the reel on screen Auto checks. More is ready
+  sooner on long reels, but means more downloads, and work wasted on reels you skip. It only reaches reels the
+  page has loaded, and the laptop does one at a time (about 10 s each), so fast scrolling outruns any setting.
 - **The overlay** (`overlay.js`) draws on the playing reel: score chips in the corner, a timeline of flagged
   stretches along the bottom, and when a flagged moment plays, a note beside the video with a line pointing in.
-  Emotional cues in the sound make the whole video glow. It works with the panel closed and never blocks clicks.
+  Emotional cues in the sound give the whole video a thick border and a SOUND tag. It uses the website's look
+  (paper, ink, hard edges), works with the panel closed and never blocks clicks. Untick **Show notes and the
+  timeline on the video** to hide it: Auto keeps checking, and results still go to the panel and to Wrapped.
 - **On the laptop itself**, put `LOCAL_SECRET` in the panel's *Laptop settings*: the extension then talks to
   `local_server.py` on 127.0.0.1 directly, which skips Render (faster, and no daily limit).
 - **Your feed, wrapped** (`wrapped.html`): totals over every reel checked, kept only in this browser, with a
   share card to download. Only scores, evidence and summaries are kept, never the videos or their addresses.
+  Downloaded reels are only held in memory while they're sent, and the laptop deletes its copy when the check
+  ends, so no files pile up.
 - Chrome's recordings leave out how long they are, and the server needs that, so `webm.js` writes it in.
 - The page can't talk to our server (CORS lets in only the website), so `background.js` sends the reel.
 
