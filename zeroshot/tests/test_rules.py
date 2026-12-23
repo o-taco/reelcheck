@@ -55,11 +55,41 @@ def test_text_units_split_sentences_and_add_captions():
     assert us[2]["source"] == "caption"
 
 
-def test_emotional_vibe_without_target_is_damped():
+def test_emotional_cues_need_no_target():
+    """The rubric scores production choices; a music-only vibe edit is not damped any more."""
     windows = [{"t0": 0, "t1": 5, "label": "scary", "probs": {"scary": 0.9}}]
     no_target, _ = score.emotional_features(rec(windows=windows))
-    with_target, _ = score.emotional_features(rec(windows=windows, ocr=[{"t": 1, "text": "THEY LIED"}]))
-    assert with_target > no_target * 2
+    with_target, _ = score.emotional_features(rec(windows=windows, ocr=[{"t": 1, "text": "they lied"}]))
+    assert no_target > 0.4 and abs(no_target - with_target) < 0.05
+
+
+def test_rapid_cuts_are_an_emotional_cue_not_an_edit():
+    cuts = [i * 0.5 for i in range(1, 20)]          # 2 cuts a second, no speech
+    edit, _ = score.editing_features(rec(cuts=cuts))
+    emo, info = score.emotional_features(rec(cuts=cuts))
+    assert edit < 0.1 and emo > 0.4 and info["rapid_cuts"] == 1.0
+
+
+def test_loudness_events():
+    sr = 1000
+    quiet, loud = np.full(4 * sr, 0.02, np.float32), np.full(3 * sr, 0.2, np.float32)
+    drops = transcribe.loudness_events(np.concatenate([quiet, loud]), sr)
+    assert drops["drops"] == [4.0] and not drops["swells"]
+    ramp = (0.02 * 10 ** (np.linspace(0, 16, 4 * sr) / 20)).astype(np.float32)   # +16 dB over 4 s
+    swell = transcribe.loudness_events(np.concatenate([quiet, ramp, np.full(sr, ramp[-1])]), sr)
+    assert swell["swells"] and not swell["drops"]
+    bang = np.concatenate([quiet, np.full(int(0.1 * sr), 0.5, np.float32), quiet])
+    assert transcribe.loudness_events(bang, sr)["hits"] == [4.0]
+
+
+def test_zoom_scale_sees_a_punch_in():
+    import cv2
+    rng = np.random.default_rng(0)
+    img = cv2.GaussianBlur((rng.random((640, 360)) * 255).astype(np.uint8), (5, 5), 0)
+    big = cv2.resize(img, None, fx=1.25, fy=1.25)
+    y, x = (big.shape[0] - 640) // 2, (big.shape[1] - 360) // 2
+    assert abs(transcribe.zoom_scale(img, big[y:y + 640, x:x + 360]) - 1.25) < 0.05
+    assert abs(transcribe.zoom_scale(img, img) - 1.0) < 0.02
 
 
 def test_best_threshold_sits_between_classes():

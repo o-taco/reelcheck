@@ -10,8 +10,8 @@ A 0-1 score becomes 0-3 with the calibrated threshold t: below t is 0, and [t, 1
 three equal bands for 1, 2 and 3. Present / absent therefore follows the calibration exactly;
 the 1-3 levels are a rough guess, so compare F1 more than kappa for this method.
 
-The definitions differ a little: the handoff's emotional_framing needs a target, the rubric's
-emotional_cues does not. Calibrate on clips that are NOT in the final comparison.
+emotional_framing and selective_editing follow rubric.py's definitions (score.py says how).
+Calibrate on clips that are NOT in the final comparison.
 """
 import hashlib
 import json
@@ -21,6 +21,8 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import models  # noqa: E402
+import score  # noqa: E402
+import transcribe  # noqa: E402
 from rubric import CATEGORY_IDS, validate_result  # noqa: E402  (backend/rubric.py, pure Python)
 
 TO_RUBRIC = {"selective_editing": "selective_edits", "loaded_language": "loaded_words",
@@ -37,7 +39,7 @@ def level(p, t):
 
 def config_id(cfg, use_meme, separation):
     """Changes when a model, the recipe, a threshold or a setting changes, like the other methods."""
-    key = json.dumps([models.WHISPER, models.EMOTION, models.CLAP, models.PROPAGANDA, models.MEME_PERSUASION,
+    key = json.dumps([score.RULES_VERSION, transcribe.TIMELINE_VERSION, models.WHISPER, models.EMOTION, models.CLAP, models.PROPAGANDA, models.MEME_PERSUASION,
                       models.NLI, models.DEMUCS, cfg["recipe"], cfg["thresholds"], use_meme, separation],
                      sort_keys=True)
     return hashlib.sha256(key.encode()).hexdigest()[:12]
@@ -64,8 +66,6 @@ def evidence_items(technique, ev, duration):
         what.append("starts mid-speech")
     if ev["ends_mid_speech"]:
         what.append("ends mid-speech")
-    if ev["cuts_per_s"] > 0.5:
-        what.append(f'{ev["cuts"]} cuts ({ev["cuts_per_s"]}/s)')
     return [{"category": cat, "start": 0, "end": duration, "channel": "visual", "evidence": ", ".join(what)}] if what else []
 
 

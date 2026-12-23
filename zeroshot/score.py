@@ -9,11 +9,16 @@ evaluation can pick which one (or their mean) works, using only the threshold ha
   exaggeration      ex_qcri   QCRI P(Exaggeration,Minimisation) on any token
                     ex_meme   meme model, Exaggeration/Minimisation (optional)
                     ex_nli    zero-shot NLI, "exaggerates or makes an absolute claim"
-  emotional_framing ef_nli    NLI on a plain-words description of sound, voice and captions
-                    ef_feat   rule: arousal of voice / music / drops / captions, times "has a target"
-                    ef_meme   meme model, Appeal to (Strong) Emotions on the text (optional)
+  emotional_framing ef_nli    NLI on a plain-words description of the production cues below
+                    ef_feat   rule: the production cues rubric.py lists that can be measured: intense music,
+                              bass drops, volume swells, impact sounds, punch-in zooms, rapid cuts, flashing
+                              or all-caps captions. Not slow-mo (no reliable rule). Not tone of voice or the
+                              words: the rubric scores feeling pushed "beyond what is said".
+                    (ef_meme, the meme model's Appeal to Emotions on the text, is still computed but no
+                    longer in the recipe: it reads the words, which the rubric scores elsewhere.)
   selective_editing se_rule   rule: cuts inside continuous speech or words, clip starts/ends mid-speech,
-                              music jumps at cuts, cut rate
+                              music jumps at cuts. Not the cut rate: rubric.py lists rapid cuts as an
+                              emotional cue, so it counts there.
 
 Clip score for a text model = max over text units (transcript sentences and on-screen captions).
 """
@@ -29,14 +34,15 @@ LABELS = ["selective_editing", "loaded_language", "emotional_framing", "exaggera
 COMPONENTS = {
     "selective_editing": ["se_rule"],
     "loaded_language": ["ll_qcri", "ll_meme", "ll_nli"],
-    "emotional_framing": ["ef_nli", "ef_feat", "ef_meme"],
+    "emotional_framing": ["ef_nli", "ef_feat"],
     "exaggeration": ["ex_qcri", "ex_meme", "ex_nli"],
 }
 # Default combination before any labels exist: mean of the available components.
 H_LOADED = "This text uses emotionally loaded words or insults."
 H_EXAG = "This text exaggerates or makes an absolute, overstated claim."
-H_EMO = ("This video uses music, tone of voice or visuals to stir up strong feelings "
-         "about a product, person, group or claim.")
+H_EMO = ("This video uses production choices such as dramatic music, bass drops, sound effects, "
+         "zooms, rapid cuts or flashing captions to push strong feelings.")
+RULES_VERSION = 2        # bump when a rule here changes: it is part of the results' config_id
 BATCH = 16
 
 
@@ -117,51 +123,40 @@ def nli_scores(premises, hypothesis):
 
 
 # ------------------------------------------------------------------ emotional framing
-AROUSED = ("angry", "disgusted", "fearful", "surprised")
 INTENSE_MUSIC = ("angry", "scary", "exciting", "sad")
 
 
 def describe(rec):
-    """A few plain sentences about how the clip sounds and looks, as the NLI premise."""
-    s, m, v = rec["speech"], rec["music"], rec["video"]
+    """A few plain sentences about the clip's production cues (not its words), as the NLI premise."""
+    m, v = rec["music"], rec["video"]
+    dur = max(1.0, min(v["duration"], 30))
     parts = []
     moods = [w["label"] for w in m["windows"] if w["label"] != "no music"]
     parts.append(f"The music sounds {', then '.join(dict.fromkeys(moods))}." if moods else "There is no music.")
-    if m["drops"]:
-        parts.append(f"The beat drops {len(m['drops'])} time(s).")
-    tones = sorted({t for seg in s["segments"] for t in _tone(seg)})
-    if s["has_speech"]:
-        parts.append(f"The speaker sounds {', '.join(tones)}." if tones else "The speaker sounds calm.")
-        parts.append("They say: " + " ".join(seg["text"] for seg in s["segments"])[:600])
-    caps = [o["text"] for o in v["ocr"]]
-    if caps:
-        parts.append("On-screen text: " + " / ".join(f'"{c}"' for c in caps)[:300])
-    if any(f["max_area"] >= 0.08 for f in v["faces"].values()):
-        parts.append("There are close-ups of a face.")
-    dur = max(1.0, min(v["duration"], 30))
+    for key, what in (("drops", "The beat drops"), ("swells", "The sound swells"), ("hits", "A sound effect hits")):
+        if m.get(key):
+            parts.append(f"{what} {len(m[key])} time(s).")
+    if v.get("zooms"):
+        parts.append(f"The picture zooms in suddenly {len(v['zooms'])} time(s).")
     parts.append(f"There are {len(v['cuts'])} cuts in {dur:.0f} seconds.")
+    if v["ocr"]:
+        loud = sum(o["text"].isupper() for o in v["ocr"])
+        parts.append(f"{len(v['ocr'])} different captions appear" + (f", {loud} in capital letters." if loud else "."))
     return " ".join(parts)
 
 
-def _tone(seg):
-    from transcribe import tone_tags
-    return tone_tags(seg)
+# How much each production cue adds, when it is fully there. Set from the rubric's list before any
+# labels were looked at; evaluate.py calibrates the threshold on the total, not these.
+CUE_WEIGHTS = {"music": 0.5, "rapid_cuts": 0.5, "drops": 0.4, "hits": 0.4, "zooms": 0.4,
+               "swells": 0.3, "captions": 0.3}
 
 
 def emotional_features(rec):
-    """-> (score, info). info["moments"] are the timed cues behind the score, strongest first."""
-    s, m, v = rec["speech"], rec["music"], rec["video"]
+    """-> (score, info). Each cue is 0-1, combined so that any one strong cue counts and more cues
+    count more (1 - product of what each leaves out). info["moments"] are the timed cues, strongest first."""
+    m, v = rec["music"], rec["video"]
+    dur = max(1.0, min(v["duration"], 30))
     moments = []                          # (strength, start, end, channel, what)
-    voice = 0.0
-    for seg in s["segments"]:
-        e = seg.get("emotion") or {}
-        a = sum(e.get(k, 0.0) for k in AROUSED)
-        tags = set(_tone(seg)) & {"loud", "high", "fast"}
-        strength = min(1.0, a + 0.15 * len(tags))
-        voice = max(voice, strength)
-        if strength >= 0.3:
-            moments.append((0.6 * strength, seg["start"], seg["end"], "audio",
-                            "voice sounds " + ", ".join(_tone(seg) or ["aroused"])))
     music = 0.0
     for w in m["windows"]:
         if w["label"] == "no music":
@@ -170,24 +165,32 @@ def emotional_features(rec):
         music = max(music, strength)
         if strength >= 0.3:
             moments.append((0.5 * strength, w["t0"], w["t1"], "audio", f"{w['label']} music"))
-    for d in m["drops"]:
-        moments.append((0.4, d, d + 1, "audio", "beat drop"))
-    drops = min(1.0, 0.5 * len(m["drops"]))
+    for key, what in (("drops", "bass drop"), ("swells", "volume swell"), ("hits", "impact sound effect")):
+        for t in m.get(key, []):
+            moments.append((0.4, t, t + 1, "audio", what))
+    for t in v.get("zooms", []):
+        moments.append((0.4, t, t + 0.5, "visual", "punch-in zoom"))
+    cut_rate = len([c for c in v["cuts"] if c < 30]) / dur
+    if cut_rate > 0.5:
+        moments.append((0.5 * min(1.0, cut_rate - 0.5), 0, dur, "visual", f"rapid cuts ({cut_rate:.1f} a second)"))
     caps_ocr = [o for o in v["ocr"] if o["text"].isupper() and len(o["text"].split()) >= 2]
-    caps = 1.0 if caps_ocr else 0.0
     for o in caps_ocr:
         moments.append((0.3, o["t"], o["t"] + 1, "visual", f'all-caps caption "{o["text"][:60]}"'))
-    faces = list(v["faces"].values())
-    closeup = sum(f["max_area"] >= 0.08 for f in faces) / max(1, len(faces))
-    noisy_or = 1 - np.prod([1 - 0.6 * voice, 1 - 0.5 * music, 1 - 0.4 * drops, 1 - 0.3 * caps, 1 - 0.2 * closeup])
-    # A feeling with no target (a vibe edit) doesn't count: needs speech or a real caption.
-    has_target = s["has_speech"] or any(len(o["text"].split()) >= 2 for o in v["ocr"])
+    caption_rate = len(v["ocr"]) / dur        # captions are read once a second: a new one most seconds flashes
+    cues = {
+        "music": min(1.0, music),
+        "rapid_cuts": min(1.0, max(0.0, cut_rate - 0.5)),          # full at 1.5 cuts a second
+        "drops": min(1.0, 0.5 * len(m.get("drops", []))),
+        "hits": min(1.0, 0.34 * len(m.get("hits", []))),
+        "zooms": min(1.0, 0.5 * len(v.get("zooms", []))),
+        "swells": min(1.0, 0.5 * len(m.get("swells", []))),
+        "captions": max(1.0 if caps_ocr else 0.0, min(1.0, max(0.0, caption_rate - 0.3) / 0.4)),
+    }
+    score = 1 - np.prod([1 - CUE_WEIGHTS[k] * x for k, x in cues.items()])
     moments.sort(key=lambda x: -x[0])
-    return float(noisy_or * (1.0 if has_target else 0.3)), {
-        "voice_arousal": round(voice, 3), "music_intensity": round(music, 3), "drops": len(m["drops"]),
-        "caps_caption": caps, "closeup_share": round(closeup, 3), "has_target": bool(has_target),
-        "moments": [{"start": round(a, 2), "end": round(b, 2), "channel": c, "what": w}
-                    for _, a, b, c, w in moments[:3]]}
+    return float(score), {**{k: round(x, 3) for k, x in cues.items()}, "cuts_per_s": round(cut_rate, 2),
+                          "moments": [{"start": round(a, 2), "end": round(b, 2), "channel": c, "what": w}
+                                      for _, a, b, c, w in moments[:3]]}
 
 
 # ------------------------------------------------------------------ selective editing
@@ -219,8 +222,8 @@ def editing_features(rec):
     start_mid = bool(rec["speech"]["has_speech"] and vad and vad[0]["start"] < 0.25)
     end_mid = bool(rec["speech"]["has_speech"] and vad and vad[-1]["end"] > dur - 0.25
                    and words and not re.search(r"[.!?]$", words[-1]["w"]))
-    rate = len(cuts) / dur
-    raw = 1.0 * mid_speech + 0.5 * mid_word + 0.4 * start_mid + 0.4 * end_mid + 0.2 * shifts + 0.5 * max(0.0, rate - 0.5)
+    rate = len(cuts) / dur                # reported only: rapid cuts count as an emotional cue (rubric.py)
+    raw = 1.0 * mid_speech + 0.5 * mid_word + 0.4 * start_mid + 0.4 * end_mid + 0.2 * shifts
     return 1 - math.exp(-raw), {"cuts": len(cuts), "cuts_per_s": round(rate, 2), "cuts_mid_speech": mid_speech,
                                 "cuts_mid_word": mid_word, "starts_mid_speech": start_mid,
                                 "ends_mid_speech": end_mid, "music_shift_at_cut": shifts,

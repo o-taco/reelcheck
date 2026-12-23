@@ -36,7 +36,8 @@ OCR_SIDE = 960           # OCR and faces run on frames scaled so the long side i
 OCR_SKIP_DIFF = 1.5      # mean grey-level change (0-255, 160x284 copy) below which OCR is skipped
 SPEECH_PAD_S = 0.5       # Demucs runs only on speech found in the mix, padded by this much
 SPEECH_GAP_S = 2.0       # speech regions closer than this are separated together
-TIMELINE_VERSION = 5     # bump to invalidate caches when the features change
+TIMELINE_VERSION = 6     # bump to invalidate caches when the features change
+ZOOM_MIN_SCALE = 1.12    # a frame that is this much bigger than the one before is a punch-in zoom
 
 
 def clip_id(path):
@@ -181,7 +182,7 @@ def add_tone(rec, voice16):
 def music_features(music48):
     import torch
     sr, win, hop = 48000, 5.0, 2.5
-    out = {"windows": [], "drops": []}
+    out = {"windows": [], "drops": [], "swells": [], "hits": []}
     if len(music48) < sr:
         return out
     model, proc = models.load_clap()
@@ -203,15 +204,50 @@ def music_features(music48):
         label = "no music" if level < MUSIC_SILENCE_DBFS else names[int(p.argmax())]
         out["windows"].append({"t0": round(s / sr, 2), "t1": round((s + len(w)) / sr, 2), "label": label,
                                "dbfs": round(level, 1), "probs": {n: round(float(v), 3) for n, v in zip(names, p)}})
-    # Beat drop: music energy in a 0.5 s frame jumps >= 8 dB above the previous 2 s and stays up for 1 s.
-    frame = sr // 2
-    lev = np.array([dbfs(music48[i:i + frame]) for i in range(0, len(music48) - frame + 1, frame)])
-    for i in range(4, len(lev) - 1):
-        if lev[i] > MUSIC_SILENCE_DBFS and lev[i] - lev[i - 4:i].mean() >= 8 and lev[i + 1] - lev[i - 4:i].mean() >= 6:
-            t = round(i * 0.5, 1)
-            if not out["drops"] or t - out["drops"][-1] > 2:
-                out["drops"].append(t)
+    out.update(loudness_events(music48, sr))
     return out
+
+
+def levels(y, sr, step):
+    """Loudness (dBFS) of each `step`-second piece of y."""
+    n = int(sr * step)
+    return np.array([dbfs(y[i:i + n]) for i in range(0, len(y) - n + 1, n)])
+
+
+def spaced(times, gap):
+    """Keep times at least `gap` seconds after the last one kept."""
+    kept = []
+    for t in times:
+        if not kept or t - kept[-1] > gap:
+            kept.append(t)
+    return kept
+
+
+def loudness_events(y, sr):
+    """Times (s) of three rubric cues in the music / non-voice track:
+    drops:  a 0.5 s piece jumps >= 8 dB above the previous 2 s and stays up for 1 s (a bass drop);
+    swells: the sound grows >= 6 dB over 2 s in small steps, none of them >= 4 dB (a volume swell);
+    hits:   a 0.05 s piece is >= 12 dB above the 0.5 s before it, over sound that is not silence, and fades
+            by 6 dB within 0.8 s: a short bang, whoosh or boom (an impact sound effect)."""
+    lev = levels(y, sr, 0.5)
+    drops, swells = [], []
+    for i in range(4, len(lev) - 1):
+        before = lev[i - 4:i].mean()
+        if lev[i] <= MUSIC_SILENCE_DBFS:
+            continue
+        if lev[i] - before >= 8 and lev[i + 1] - before >= 6:
+            drops.append(round(i * 0.5, 1))
+        elif lev[i] - lev[i - 4] >= 6 and np.diff(lev[i - 4:i + 1]).max() < 4 and lev[i - 4] > MUSIC_SILENCE_DBFS:
+            swells.append(round(i * 0.5, 1))
+    fine = levels(y, sr, 0.05)
+    hits = []
+    for j in range(10, len(fine) - 16):
+        before = fine[j - 10:j].mean()
+        if before > MUSIC_SILENCE_DBFS - 5 and fine[j] - before >= 12 and fine[j + 1:j + 17].min() <= fine[j] - 6:
+            hits.append(round(j * 0.05, 2))
+    drops = spaced(drops, 2)
+    swells = [t for t in spaced(swells, 3) if all(abs(t - d) > 1 for d in drops)]   # a drop is not also a swell
+    return {"drops": drops, "swells": swells, "hits": spaced(hits, 1)}
 
 
 def _emb(x, key):
@@ -239,6 +275,30 @@ def keep_ocr(text, conf):
             and "tiktok" not in low and "instagram" not in low)
 
 
+_ORB = None
+
+
+def zoom_scale(prev, cur):
+    """How much bigger `cur` looks than `prev` (grey frames of one shot), from matched ORB points.
+    1.0 means no zoom; None if too few points match to tell."""
+    global _ORB
+    if _ORB is None:
+        _ORB = cv2.ORB_create(500)
+    k1, d1 = _ORB.detectAndCompute(prev, None)
+    k2, d2 = _ORB.detectAndCompute(cur, None)
+    if d1 is None or d2 is None or len(k1) < 20 or len(k2) < 20:
+        return None
+    matches = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(d1, d2)
+    if len(matches) < 20:
+        return None
+    a = np.float32([k1[m.queryIdx].pt for m in matches])
+    b = np.float32([k2[m.trainIdx].pt for m in matches])
+    m, inliers = cv2.estimateAffinePartial2D(a, b, ransacReprojThreshold=3.0)
+    if m is None or inliers.sum() < 15:
+        return None
+    return float(np.hypot(m[0, 0], m[1, 0]))
+
+
 def video_features(path):
     global _FACE
     if _FACE is None:
@@ -246,8 +306,8 @@ def video_features(path):
     reader = models.load_ocr()
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    prev_h = prev_g = last_ocr_g = None
-    cuts, motion, faces, ocr = [], {}, {}, []
+    prev_h = prev_g = prev_mid = last_ocr_g = None
+    cuts, motion, faces, ocr, zooms = [], {}, {}, [], []
     i = 0
     while True:
         ok, f = cap.read()
@@ -259,11 +319,21 @@ def video_features(path):
         h = cv2.calcHist([hsv], [0, 1], None, [32, 32], [0, 180, 0, 256])
         cv2.normalize(h, h)
         g = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        mid = cv2.cvtColor(cv2.resize(f, (360, 640)), cv2.COLOR_BGR2GRAY)
         if prev_h is not None:
-            if 1 - cv2.compareHist(prev_h, h, cv2.HISTCMP_CORREL) > CUT_THRESHOLD and (not cuts or t - cuts[-1] > 0.3):
+            cut = 1 - cv2.compareHist(prev_h, h, cv2.HISTCMP_CORREL) > CUT_THRESHOLD
+            if cut and (not cuts or t - cuts[-1] > 0.3):
                 cuts.append(round(t, 2))
-            motion.setdefault(int(t), []).append(float(np.abs(g - prev_g).mean()))
-        prev_h, prev_g = h, g
+            change = float(np.abs(g - prev_g).mean())
+            motion.setdefault(int(t), []).append(change)
+            # punch-in zoom: the picture jumps a lot but its colours stay (same shot, not a cut).
+            # Only big jumps are checked, so this costs little.
+            if not cut and change >= 8:
+                scale = zoom_scale(prev_mid, mid)
+                if scale and (scale >= ZOOM_MIN_SCALE or scale <= 1 / ZOOM_MIN_SCALE) \
+                        and (not zooms or t - zooms[-1] > 0.5):
+                    zooms.append(round(t, 2))
+        prev_h, prev_g, prev_mid = h, g, mid
         if i % max(1, int(round(fps))) == 0:      # 1 fps: faces + on-screen text, on a smaller copy
             scale = min(1.0, OCR_SIDE / max(f.shape[:2]))
             frame = cv2.resize(f, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else f
@@ -290,7 +360,7 @@ def video_features(path):
             dedup[-1]["text"] = o["text"]       # keep the most complete reading
     return {"duration": round(float(duration), 2), "fps": round(fps, 2), "cuts": cuts,
             "motion": {k: round(float(np.mean(v)), 2) for k, v in motion.items()},
-            "faces": faces, "ocr": dedup}
+            "faces": faces, "ocr": dedup, "zooms": zooms}
 
 
 # ------------------------------------------------------------------ timeline
@@ -333,6 +403,12 @@ def timeline(rec):
             prev = w["label"]
     for d in rec["music"]["drops"]:
         add(d, "MUSIC", "drop")
+    for d in rec["music"].get("swells", []):
+        add(d, "MUSIC", "swell")
+    for d in rec["music"].get("hits", []):
+        add(d, "SOUND", "hit")
+    for z in rec["video"].get("zooms", []):
+        add(z, "ZOOM", "")
     for t, f in rec["video"]["faces"].items():
         if f["max_area"] >= 0.08:
             add(int(t), "FACE", "close-up")
@@ -350,6 +426,10 @@ def timeline(rec):
             parts.append("TEXT: " + " / ".join(f"\"{x}\"" for x in e["TEXT"]))
         if "MUSIC" in e:
             parts.append("MUSIC: " + ", ".join(e["MUSIC"]))
+        if "SOUND" in e:
+            parts.append("SOUND: hit")
+        if "ZOOM" in e:
+            parts.append("ZOOM")
         if "FACE" in e:
             parts.append("FACE: close-up")
         lines.append(f"[{t}s] " + (" | ".join(parts) or "-"))
