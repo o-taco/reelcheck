@@ -245,6 +245,33 @@
   .rules li:first-child { border-top: 0; padding-top: 0; }
   .rules b { display: block; font-size: 24px; font-weight: 900; font-stretch: 70%; text-transform: uppercase; line-height: 1; margin-bottom: 8px; }
 
+  .who { display: grid; grid-template-columns: 3fr 1fr; margin-top: 32px; border: 2px solid #3a3833; }
+  .who > div { padding: 16px 20px 18px; }
+  .who > div + div { border-left: 2px solid #3a3833; }
+  .who small { display: block; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--sky); margin-bottom: 8px; }
+  .who .no small { color: #9a958a; }
+  .who b { display: block; font-size: 26px; font-weight: 900; font-stretch: 70%; text-transform: uppercase; line-height: 1; margin-bottom: 6px; }
+  .who p { font-size: 15px; color: #c9c3b6; }
+  .board { width: 100%; border-collapse: collapse; font-size: 16px; }
+  .board th, .board td { text-align: left; padding: 12px 10px; border-top: var(--thin); }
+  .board thead th { border-top: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+  .board td:not(:first-child), .board th:not(:first-child) { text-align: right; width: 16%; }
+  .board td b { display: block; } .board td small { color: var(--muted); }
+  .board .wait { color: #9a958a; font-style: italic; }
+  .board .num { font-size: 28px; font-weight: 900; font-stretch: 70%; color: var(--blue); font-style: normal; }
+
+  .same { display: grid; grid-template-columns: 1fr 1fr; margin-top: 36px; border: 2px solid #3a3833; }
+  .same > * { padding: 16px 20px 18px; }
+  .same .fact, .same .key { grid-column: 1 / -1; }
+  .same .fact { border-bottom: 2px solid #3a3833; }
+  .same .fact b { display: block; font-size: 24px; font-weight: 900; font-stretch: 70%; text-transform: uppercase; line-height: 1.05; }
+  .same small { display: block; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: #9a958a; margin-bottom: 6px; }
+  .same .hot { border-left: 2px solid #3a3833; } .same .hot small { color: var(--sky); }
+  .same p { font-size: 15px; color: #c9c3b6; }
+  .same .num { display: block; margin-top: 8px; font-size: 34px; font-weight: 900; font-stretch: 70%; }
+  .same .hot .num { color: var(--sky); }
+  .same .key { border-top: 2px solid #3a3833; padding-top: 10px; padding-bottom: 12px; font-size: 13px; color: #9a958a; }
+
   /* charts */
   .chart { margin-top: 40px; border: var(--rule); background: var(--paper); padding: 22px; }
   .chart h3 { font-size: 26px; margin-bottom: 18px; }
@@ -382,7 +409,8 @@
     .models div { border-left: var(--thin) !important; border-top: var(--thin) !important; }
     .models div:nth-child(odd) { border-left: 0 !important; }
     .models div:nth-child(-n+2) { border-top: 0 !important; }
-    .split, .next, .why-grid { grid-template-columns: 1fr; }
+    .split, .next, .why-grid, .who { grid-template-columns: 1fr; }
+    .who > div + div { border-left: 0; border-top: 2px solid #3a3833; }
     .uses { grid-template-columns: 1fr; }
     .uses li { border-left: 0; border-top: 2px solid var(--ground); }
     .uses li:first-child { border-top: 0; }
@@ -394,6 +422,11 @@
     .big-speed p { grid-column: 1 / -1; }
   }
   @media (max-width: 760px) {
+    .board { table-layout: fixed; font-size: 14px; }
+    .board th, .board td { padding: 10px 4px; }
+    .board td:not(:first-child), .board th:not(:first-child) { width: 21%; }
+    .board .wait { font-size: 12px; }
+    .board td small { display: none; }
     .wordmark { font-size: 28px; }
     header nav { margin-left: 0; }
     .stats { grid-template-columns: repeat(2, 1fr); }
@@ -492,11 +525,17 @@
 <section class="band dark" id="why">
   <div class="wrap">
     <p class="kicker reveal"><b>01</b>Why it matters</p>
-    <h2 class="display reveal d1">Label how a reel persuades, not whether it’s true</h2>
-    <p class="intro reveal d2">Short videos move opinions in seconds, through edits, music and word choice that viewers rarely notice. Deciding what’s true is slow and contested. Pointing at the technique is fast, and the same rule applies to every side.</p>
+    <h2 class="display reveal d1">A true reel can still change your mind</h2>
+    <p class="intro reveal d2">Checking whether a post is true has been done: fact-checkers, Community Notes, research tools. But a reel doesn’t have to say anything false to mislead. The same true fact, cut, scored and worded differently, leaves viewers with a completely different picture of it. That’s the part nobody labels, so that’s what ReelCheck scores: how a reel persuades, true or not.</p>
+    <div class="same reveal d2" aria-label="Made-up example: one true fact, two reels">
+      <p class="fact"><small>One true fact</small><b>“The city budget went up 4% this year.”</b></p>
+      <div><small>Reel A</small><p>Calm voice, one steady shot, the number on screen.</p><span class="num">0 · 0 · 0 · 0</span></div>
+      <div class="hot"><small>Reel B</small><p>Ominous music, fast cuts of empty streets, “Your taxes just EXPLODED.”</p><span class="num">2 · 3 · 3 · 2</span></div>
+      <p class="key">Selective edits · loaded words · emotional cues · exaggeration, 0–3. A made-up example: both reels are true.</p>
+    </div>
     <div class="why-grid">
       <ul class="uses">
-        <li class="reveal d1"><small>For platforms</small><b>A label next to the reel</b><p>Platforms already label posts, for example as AI-generated. A technique label (“heavy emotional cues, 0:08”) could sit beside them without making the platform the judge of truth.</p></li>
+        <li class="reveal d1"><small>For platforms</small><b>A label next to the reel</b><p>Platforms already label posts, for example as AI-generated. A technique label (“heavy emotional cues, 0:08”) could sit next to a fact-check and cover what it can’t: a post that is true but framed to push.</p></li>
         <li class="reveal d2"><small>For viewers</small><b>See the moment it happens</b><p>Not “this is bad,” but “here’s the bass drop, here’s the cut.” It teaches people to spot the techniques themselves.</p></li>
         <li class="reveal d3"><small>For researchers</small><b>What a feed is doing</b><p>Scores for every reel add up to a profile of a whole feed: which techniques someone sees most, and how that changes.</p></li>
       </ul>
@@ -605,13 +644,17 @@
 <section class="band dark" id="contract">
   <div class="wrap">
     <p class="kicker reveal"><b>05</b>Keeping it fair</p>
-    <h2 class="display reveal d1">One contract, shared by every method</h2>
-    <p class="intro reveal d2">If each method wrote its own prompt, we’d be comparing prompts, not methods. So all of them import the same text, the same rules and the same output format, and every answer goes through the same checker.</p>
+    <h2 class="display reveal d1">One prompt for every AI language model</h2>
+    <p class="intro reveal d2">If each method wrote its own prompt, we’d be comparing prompts, not methods. So the three methods that use a language model (an LLM) all import the same prompt, word for word. Text has no LLM and no prompt, but it writes the same result format and goes through the same checker.</p>
+    <div class="who reveal d2">
+      <div><small>LLM methods · same prompt, word for word</small><b>Direct · Grounded · Local</b><p>Gemini or Gemma reads one prompt built from <code>rubric_text()</code>, <code>SCORING_RULES</code> and <code>OUTPUT_FORMAT</code>. Grounded only adds ffmpeg’s measurements.</p></div>
+      <div class="no"><small>No LLM · no prompt</small><b>Text</b><p>Its rules follow the rubric’s definitions. Same result format, same checker.</p></div>
+    </div>
     <div class="split">
       <pre class="code reveal d2" id="code" aria-label="Part of rubric.py"></pre>
       <ul class="rules">
-        <li class="reveal d2"><b>Same words in every prompt</b><span class="muted">DIRECT, GROUNDED and LOCAL all build their prompt from <code>rubric_text()</code>, <code>SCORING_RULES</code> and <code>OUTPUT_FORMAT</code>, unchanged. TEXT uses no prompt, but writes the same result format.</span></li>
-        <li class="reveal d3"><b>Change a word, re-run everything</b><span class="muted">The prompt text is part of each result’s <code>config_id</code>. Edit one word and every old result stops counting.</span></li>
+        <li class="reveal d2"><b>Same words in every LLM prompt</b><span class="muted">Only the LLM methods are prompted: DIRECT, GROUNDED and LOCAL, all from the same three pieces, unchanged. TEXT is never prompted; it maps its models’ outputs onto the same four techniques.</span></li>
+        <li class="reveal d3"><b>Change a word, re-run everything</b><span class="muted">For the LLM methods, the prompt text is part of each result’s <code>config_id</code>. Edit one word and every old result stops counting.</span></li>
         <li class="reveal d4"><b>A broken answer is never a zero</b><span class="muted"><code>validate_result</code> never crashes. It clamps scores, drops evidence with impossible times, flags scores without evidence, and marks unreadable output invalid so it’s never saved or compared.</span></li>
         <li class="reveal d5"><b>Tested without paying</b><span class="muted">122 tests. The ones that touch Gemini use a fake one, so they check our code without spending money.</span></li>
       </ul>
@@ -665,7 +708,8 @@
       <div class="hbar"><span>Qwen2.5-Omni 7B, 15 s video</span><div class="track-bar"><i class="fill" style="--w:38.3%"></i><b class="num val" style="--w:38.3%">31 GB</b><i class="limit" style="--w:9.9%"></i></div></div>
       <div class="hbar"><span>Gemma 4 E4B, usual 4-bit</span><div class="track-bar"><i class="fill" style="--w:13.6%"></i><b class="num val" style="--w:13.6%">11 GB</b><i class="limit" style="--w:9.9%"></i></div></div>
       <div class="hbar"><span><b>Gemma 4 E4B, QAT build for llama.cpp (ours)</b></span><div class="track-bar"><i class="fill now" style="--w:5.2%"></i><b class="num val" style="--w:5.2%">4.2 GB</b><i class="limit" style="--w:9.9%"></i></div></div>
-      <p class="small muted" style="margin-top:14px">Gemma can’t open a video file, so ffmpeg cuts each reel into up to 60 still frames, each labeled with its time, and the sound into 30-second pieces. The prompt is DIRECT’s, word for word.</p>
+      <div class="hbar"><span><b>Text: all nine small models together (Raymond’s)</b></span><div class="track-bar"><i class="fill now" style="--w:5%"></i><b class="num val" style="--w:5%">~4 GB</b><i class="limit" style="--w:9.9%"></i></div></div>
+      <p class="small muted" style="margin-top:14px">Text’s nine models need about 4 GB together and also run on a plain CPU. On the graphics card its three text models are kept at half precision so it fits in 8 GB next to other programs; that moved no score by more than 0.003. Gemma can’t open a video file, so ffmpeg cuts each reel into up to 60 still frames, each labeled with its time, and the sound into 30-second pieces. The prompt is DIRECT’s, word for word.</p>
     </div>
     <div class="chart reveal d2">
       <h3 class="display">Where 18 seconds go, one 60-frame reel</h3>
@@ -737,8 +781,21 @@
     <p class="kicker reveal"><b>09</b>Is it right?</p>
     <h2 class="display reveal d1">Measured against people</h2>
     <p class="intro reveal d2">We label reels by hand in our own labeling tool, then compare each method with our labels using Cohen’s kappa: 1 means perfect agreement, 0 means no better than guessing. We wrote the statistics ourselves in <code>compare.py</code> so we can explain every line.</p>
+    <div class="chart reveal d3">
+      <h3 class="display">The final test: every method against our labels</h3>
+      <table class="board">
+        <thead><tr><th>Method</th><th>Kappa</th><th>F1</th><th>MAE</th></tr></thead>
+        <tbody>
+          <tr><td><b>Direct</b><small>Gemini 3.8 Flash watches the reel</small></td><td class="wait">awaiting</td><td class="wait">awaiting</td><td class="wait">awaiting</td></tr>
+          <tr><td><b>Grounded</b><small>Gemini plus ffmpeg’s measurements</small></td><td class="wait">awaiting</td><td class="wait">awaiting</td><td class="wait">awaiting</td></tr>
+          <tr><td><b>Local</b><small>Gemma 4 E4B on our laptop</small></td><td class="wait">awaiting</td><td class="wait">awaiting</td><td class="wait">awaiting</td></tr>
+          <tr><td><b>Text</b><small>Nine small models and rules, no LLM</small></td><td class="wait">awaiting</td><td class="wait">awaiting</td><td class="wait">awaiting</td></tr>
+        </tbody>
+      </table>
+      <p class="small muted" style="margin-top:14px">Results awaiting: reels labeled by both of us, none used for tuning. Kappa: agreement on the 0–3 score. F1: does it find a technique when we did (higher is better). MAE: how many points off on average (lower is better). For Text, F1 means more than kappa: its 1–3 levels are a rough guess.</p>
+    </div>
     <div class="chart reveal d3" id="kappa-chart">
-      <h3 class="display">Agreement (kappa), Local method</h3>
+      <h3 class="display">Early results: agreement (kappa)</h3>
       <div class="kappa">
         <div class="target"><span>our target 0.6</span></div>
         <div class="kpin up good" style="--k:67%"><i></i><span><b>0.67</b><em>Local vs us, 5 entertainment Shorts</em></span></div>
