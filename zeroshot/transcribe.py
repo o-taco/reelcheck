@@ -224,7 +224,6 @@ def _emb(x, key):
 
 # ------------------------------------------------------------------ 5. video
 _FACE = None
-_OCR = None
 
 
 def same_text(a, b):
@@ -241,12 +240,10 @@ def keep_ocr(text, conf):
 
 
 def video_features(path):
-    global _FACE, _OCR
+    global _FACE
     if _FACE is None:
         _FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-    if _OCR is None:
-        from rapidocr_onnxruntime import RapidOCR
-        _OCR = RapidOCR()
+    reader = models.load_ocr()
     cap = cv2.VideoCapture(path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30
     prev_h = prev_g = last_ocr_g = None
@@ -277,7 +274,7 @@ def video_features(path):
             # OCR is the slowest video step: skip it when the picture has barely changed since the last read
             if last_ocr_g is None or np.abs(g - last_ocr_g).mean() >= OCR_SKIP_DIFF:
                 last_ocr_g = g
-                res, _ = _OCR(frame, use_cls=False)
+                res, _ = reader(frame, use_cls=False)
                 text = " ".join(r[1] for r in (res or []) if keep_ocr(r[1], float(r[2]))).strip()
                 if text:
                     ocr.append({"t": round(t, 1), "text": text})

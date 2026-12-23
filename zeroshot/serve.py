@@ -124,6 +124,7 @@ def warm_up():
     import models
     models.load_whisper(); models.load_vad(); models.load_emotion(); models.load_clap()
     models.load_propaganda(); models.load_meme_persuasion(); models.load_nli()
+    models.load_demucs(); models.load_ocr()
     print("models loaded")
 
 

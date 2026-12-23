@@ -78,7 +78,7 @@ def qcri_scores(texts):
     for i in range(0, len(texts), BATCH):
         enc = tok(texts[i:i + BATCH], truncation=True, max_length=128, padding=True, return_tensors="pt")
         token_logits, _ = model(enc["input_ids"].to(models.DEVICE), enc["attention_mask"].to(models.DEVICE))
-        p = token_logits.softmax(-1).cpu()
+        p = token_logits.float().softmax(-1).cpu()
         real = enc["attention_mask"].bool() & (enc["input_ids"] != tok.cls_token_id) & (enc["input_ids"] != tok.sep_token_id)
         for k in range(len(p)):
             pk = p[k][real[k]]
@@ -98,7 +98,7 @@ def meme_scores(texts):
     out = []
     for i in range(0, len(texts), BATCH):
         enc = tok(texts[i:i + BATCH], truncation=True, max_length=128, padding=True, return_tensors="pt")
-        p = torch.sigmoid(model(**{k: v.to(models.DEVICE) for k, v in enc.items()}).logits).cpu().numpy()
+        p = torch.sigmoid(model(**{k: v.to(models.DEVICE) for k, v in enc.items()}).logits.float()).cpu().numpy()
         out += [[max(r[idx[0]], r[idx[1]]), r[idx[2]], r[idx[3]]] for r in p]
     return np.array(out, dtype=float)
 
@@ -112,7 +112,7 @@ def nli_scores(premises, hypothesis):
     for i in range(0, len(premises), BATCH):
         enc = tok(premises[i:i + BATCH], [hypothesis] * len(premises[i:i + BATCH]), truncation="only_first",
                   max_length=512, padding=True, return_tensors="pt")
-        out += model(**{k: v.to(models.DEVICE) for k, v in enc.items()}).logits.softmax(-1)[:, ent].tolist()
+        out += model(**{k: v.to(models.DEVICE) for k, v in enc.items()}).logits.float().softmax(-1)[:, ent].tolist()
     return np.array(out)
 
 

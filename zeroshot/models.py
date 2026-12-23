@@ -55,7 +55,8 @@ def load_emotion():
     try:
         from funasr import AutoModel
         from huggingface_hub import snapshot_download
-        path = snapshot_download(EMOTION[0], revision=EMOTION[1])
+        # only the files funasr reads: on Windows, some repo extras failed to save (symlink error)
+        path = snapshot_download(EMOTION[0], revision=EMOTION[1], allow_patterns=["*.pt", "*.json", "*.txt", "*.yaml"])
         return AutoModel(model=path, disable_update=True,
                          disable_pbar=True, log_level="ERROR", ncpu=THREADS)
     except Exception as e:  # noqa: BLE001  (optional feature)
@@ -78,7 +79,25 @@ def load_clap():
     return model, ClapProcessor.from_pretrained(CLAP[0], revision=CLAP[1])
 
 
+# ---------------------------------------------------------------- on-screen text
+@functools.cache
+def load_ocr():
+    """RapidOCR. On the GPU when onnxruntime-gpu is installed (about 2x faster: OCR is the slowest
+    video step), else on the CPU. onnxruntime-gpu must match torch's CUDA: 1.23.x for CUDA 12."""
+    import onnxruntime
+    from rapidocr_onnxruntime import RapidOCR
+    gpu = DEVICE == "cuda" and "CUDAExecutionProvider" in onnxruntime.get_available_providers()
+    return RapidOCR(det_use_cuda=gpu, cls_use_cuda=gpu, rec_use_cuda=gpu)
+
+
 # ---------------------------------------------------------------- text
+def text_model_to_device(model):
+    """On the GPU the text models are stored at half precision: they only run for about a second per
+    reel, and at full size the whole set no longer fits in an 8 GB GPU next to other programs."""
+    model = model.to(DEVICE).eval()
+    return model.half() if DEVICE == "cuda" else model
+
+
 PROPAGANDA_TAGS = (
     "<PAD>", "O",
     "Name_Calling,Labeling", "Repetition", "Slogans", "Appeal_to_fear-prejudice", "Doubt",
@@ -129,7 +148,7 @@ def load_propaganda():
     if missing or unexpected:
         raise RuntimeError(f"QCRI weights do not match: missing={missing} unexpected={unexpected}")
     tok = BertTokenizerFast.from_pretrained(PROPAGANDA_TOKENIZER[0], revision=PROPAGANDA_TOKENIZER[1])
-    return model.to(DEVICE).eval(), tok
+    return text_model_to_device(model), tok
 
 
 @functools.cache
@@ -137,7 +156,7 @@ def load_meme_persuasion():
     """SemEval 2024 Task 4 meme-text model (mBART-50, GPL-3.0, research use only)."""
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     repo, rev = MEME_PERSUASION
-    model = AutoModelForSequenceClassification.from_pretrained(repo, revision=rev).to(DEVICE).eval()
+    model = text_model_to_device(AutoModelForSequenceClassification.from_pretrained(repo, revision=rev))
     tok = AutoTokenizer.from_pretrained(repo, revision=rev)
     return model, tok, _meme_hierarchy()
 
@@ -178,7 +197,7 @@ def _meme_hierarchy():
 def load_nli():
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     repo, rev = NLI
-    model = AutoModelForSequenceClassification.from_pretrained(repo, revision=rev).to(DEVICE).eval()
+    model = text_model_to_device(AutoModelForSequenceClassification.from_pretrained(repo, revision=rev))
     tok = AutoTokenizer.from_pretrained(repo, revision=rev)
     entail = [i for i, name in model.config.id2label.items() if name.lower().startswith("entail")]
     if len(entail) != 1:

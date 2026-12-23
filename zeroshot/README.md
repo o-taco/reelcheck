@@ -12,10 +12,31 @@ voice/music split (Demucs, ~6 s per 30 s) is the slowest step, so it runs only w
 and only on the parts where Silero VAD hears speech in the mix; `--separation always` splits the whole
 clip, `never` skips it at some cost to emotional_framing. The video side runs in a thread alongside the
 audio. `--workers N` transcribes N clips at once; on 8 clips it barely helped because each process
-loads its own models, so it only pays off on big folders. A GPU would make Demucs and Whisper much
-faster but was not tested.
+loads its own models, so it only pays off on big folders.
 
-## Run
+**With a GPU** (RTX 4060 laptop, 8 GB, models already loaded as in `serve.py`, measured 2026-12-23):
+2.8 s for an 8 s reel, 4.9 s for 19 s, 11 s for 57 s, against 11, 24 and 44 s on that laptop's CPU.
+Every model runs on the GPU when torch sees one, OCR too if `onnxruntime-gpu` is installed. On the GPU the
+three text models are stored at half precision so everything fits in 8 GB next to other programs; on
+4 reels that moved no score by more than 0.003 and changed no present/absent call. GPU and CPU
+transcripts differ only on near-ties (one music window "tender" vs "sad"), so run every reel of a final
+comparison on the same machine.
+
+## Run on Windows (PowerShell)
+
+`win.ps1` runs a script with the venv and keeps the ~6 GB of models in `../models/` (gitignored), not on C:.
+
+    py -3.12 -m venv .venv
+    .\.venv\Scripts\python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+    .\.venv\Scripts\python -m pip install -r requirements.txt fastapi uvicorn httpx python-multipart
+    .\.venv\Scripts\python -m pip uninstall -y onnxruntime
+    .\.venv\Scripts\python -m pip install onnxruntime-gpu==1.23.2   # 1.24+ needs CUDA 13, torch cu128 is CUDA 12
+    .\win.ps1 check_models.py
+    .\win.ps1 serve.py                 # then open http://localhost:7860, Text tab
+
+Without an NVIDIA GPU, install torch without `--index-url` and skip the two onnxruntime lines.
+
+## Run (Linux)
 
     python3 -m venv --system-site-packages .venv      # reuses an installed torch
     .venv/bin/pip install -r requirements.txt

@@ -47,7 +47,7 @@ def demucs():
 
 def clap():
     m, p = models.load_clap()
-    t = p.tokenizer(["angry music"], return_tensors="pt")
+    t = p.tokenizer(["angry music"], return_tensors="pt").to(models.DEVICE)
     with torch.no_grad():
         e = m.get_text_features(**t)
     return f"text emb {tuple(e.shape)}"
@@ -55,7 +55,7 @@ def clap():
 
 def propaganda():
     m, tok = models.load_propaganda()
-    enc = tok(["These parasites destroyed our country."], return_tensors="pt")
+    enc = tok(["These parasites destroyed our country."], return_tensors="pt").to(models.DEVICE)
     with torch.no_grad():
         tl, sl = m(enc["input_ids"], enc["attention_mask"])
     tags = [models.PROPAGANDA_TAGS[i] for i in tl[0].argmax(-1).tolist()]
@@ -66,7 +66,7 @@ def meme():
     m, tok, nodes = models.load_meme_persuasion()
     if m.config.num_labels != len(nodes):
         raise RuntimeError(f"{m.config.num_labels} outputs but {len(nodes)} hierarchy nodes")
-    enc = tok(["These parasites destroyed our country."], return_tensors="pt")
+    enc = tok(["These parasites destroyed our country."], return_tensors="pt").to(models.DEVICE)
     with torch.no_grad():
         p = torch.sigmoid(m(**enc).logits)[0]
     top = sorted(zip(nodes, p.tolist()), key=lambda x: -x[1])[:4]
@@ -76,7 +76,7 @@ def meme():
 def nli():
     m, tok, ent = models.load_nli()
     enc = tok("These parasites destroyed our country.", "This text uses emotionally charged words.",
-              return_tensors="pt")
+              return_tensors="pt").to(models.DEVICE)
     with torch.no_grad():
         p = torch.softmax(m(**enc).logits, -1)[0, ent]
     return f"entail={p:.2f} labels={m.config.id2label}"
