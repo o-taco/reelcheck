@@ -59,6 +59,8 @@
     padding: 14px var(--side); border-bottom: var(--rule);
   }
   .wordmark { font-size: 34px; color: var(--blue); letter-spacing: 0.01em; }
+  .how { font-weight: 600; color: var(--ink); text-underline-offset: 3px; }
+  .how:hover { color: var(--blue); }
   .methods { display: flex; margin: 0 0 0 auto; padding: 0; border: var(--thin); }
   .methods legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .methods label { position: relative; padding: 8px 16px; font-weight: 600; cursor: pointer; }
@@ -209,6 +211,7 @@
 <body>
 <header>
   <span class="wordmark display">ReelCheck</span>
+  <a class="how" href="how.html">How it works</a>
   <fieldset class="methods">
     <legend>Method</legend>
     <label title="One AI model watches and listens to the reel"><input type="radio" name="method" value="direct" checked>Direct</label>
@@ -262,7 +265,7 @@
   </section>
 </main>
 
-<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it. Shorts links play through YouTube. Results are saved in this browser only.</footer>
+<footer>Rates the techniques, not whether the reel is true. AI makes mistakes, so check the moments yourself. Your video goes to our server and Google's Gemini; we don't keep it. Shorts links play through YouTube. Results are saved in this browser only. <a href="how.html">How it works</a>.</footer>
 <div id="tip" hidden></div>
 
 <script>

@@ -182,8 +182,11 @@ How it works:
   timeline on the video** to hide it: Auto keeps checking, and results still go to the panel and to Wrapped.
 - **On the laptop itself**, put `LOCAL_SECRET` in the panel's *Laptop settings*: the extension then talks to
   `local_server.py` on 127.0.0.1 directly, which skips Render (faster, and no daily limit).
-- **Your feed, wrapped** (`wrapped.html`): totals over every reel checked, kept only in this browser, with a
-  share card to download. Only scores, evidence and summaries are kept, never the videos or their addresses.
+- **Your feed, wrapped** (`wrapped.html`): every reel checked, printed as a receipt one part per tap (tap, Space
+  or the right arrow; the left side or left arrow goes back), each part on its own colour: what it found, your
+  feed type (from your averages), the top trick and its quotes, the priciest reel, when and where. At the end it
+  tears off, and a 1080x1920 share card downloads. `wrapped.html?example` prints made-up reels, labelled as an
+  example, for demos. Only scores, evidence and summaries are kept, never the videos or their addresses.
   Downloaded reels are only held in memory while they're sent, and the laptop deletes its copy when the check
   ends, so no files pile up.
 - Chrome's recordings leave out how long they are, and the server needs that, so `webm.js` writes it in.

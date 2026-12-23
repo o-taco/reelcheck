@@ -2,64 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ReelCheck: your feed, wrapped</title>
-<style>
-  :root { --ground: #f4f2ec; --paper: #fffdf8; --ink: #141414; --muted: #57534b; --blue: #004aad; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.45 Archivo, "Arial Narrow", Arial, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 40px 24px 64px; }
-  h1 { font-size: clamp(36px, 6vw, 56px); font-weight: 900; font-stretch: 70%; line-height: 0.95; margin: 0 0 8px; }
-  h2 { font-size: 24px; font-weight: 900; font-stretch: 70%; margin: 0 0 12px; }
-  .muted { color: var(--muted); }
-  section { background: var(--paper); border: 3px solid var(--ink); padding: 20px 24px; margin-top: 24px; }
-  .big { font-size: clamp(48px, 9vw, 80px); font-weight: 900; font-stretch: 70%; line-height: 1; }
-  .row { display: grid; grid-template-columns: 150px 1fr 90px; gap: 12px; align-items: center; padding: 6px 0; }
-  .bar { height: 14px; border: 2px solid var(--ink); }
-  .bar i { display: block; height: 100%; }
-  .num { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
-  ol { margin: 0; padding-left: 22px; }
-  li { margin: 4px 0; }
-  button { font: inherit; font-weight: 900; padding: 10px 18px; border: 0; background: var(--blue); color: #fff; cursor: pointer; }
-  button.plain { background: none; color: var(--ink); border: 2px solid var(--ink); }
-  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
-  footer { margin-top: 32px; font-size: 14px; color: var(--muted); }
-</style>
+<link rel="stylesheet" href="wrapped.css">
 </head>
 <body>
-<main>
-  <h1>Your feed, wrapped</h1>
-  <p class="muted" id="range"></p>
-  <div id="empty" hidden><section><h2>Nothing yet</h2><p>Turn on Auto in the ReelCheck panel and scroll some reels.
-    Every checked reel shows up here.</p></section></div>
-  <div id="stats" hidden>
-    <section>
-      <div class="big" id="share"></div>
-      <p id="share-text"></p>
-    </section>
-    <section>
-      <h2>How your feed persuades</h2>
-      <p class="muted">Average level, 0 (none) to 3 (heavy), and how many reels used it clearly (2 or more).</p>
-      <div id="bars"></div>
-    </section>
-    <section>
-      <h2>Your feed's favourite trick</h2>
-      <p id="trick"></p>
-      <ol id="quotes"></ol>
-    </section>
-    <section>
-      <h2>The most manipulative reel you saw</h2>
-      <p id="worst"></p>
-    </section>
-    <section>
-      <h2>Where you saw them</h2>
-      <div id="sites"></div>
-    </section>
-    <div class="actions">
-      <button id="card" type="button">Download share card</button>
-      <button id="clear" class="plain" type="button">Clear history</button>
+<div class="bars" id="bars" aria-hidden="true"></div>
+
+<main class="stage" id="stage">
+  <h1 class="say" id="say" aria-live="polite"><span id="say-big">Your feed, wrapped</span><small id="say-small"></small></h1>
+
+  <div class="till" id="till">
+    <div class="roll" id="roll">
+      <div class="paper" id="paper"></div>
     </div>
+    <div class="slot" id="slot" aria-hidden="true"></div>
   </div>
-  <footer>Rates the techniques, not whether the reels were true. AI makes mistakes. Stored only in this browser.</footer>
+
+  <nav class="steps" id="steps" aria-label="Receipt">
+    <button type="button" class="step" id="back" aria-label="Back">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6"/></svg>
+    </button>
+    <button type="button" class="step next" id="next">
+      <span id="next-text">Print</span>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4l6 6-6 6"/></svg>
+    </button>
+  </nav>
+
+  <div class="done" id="done" hidden>
+    <button type="button" class="act main" id="card">Download share card</button>
+    <button type="button" class="act" id="again">Print it again</button>
+    <button type="button" class="act quiet" id="clear">Clear history</button>
+  </div>
+
+  <p class="fine">Rates the techniques, not whether the reels were true. AI makes mistakes. Kept only in this browser.</p>
 </main>
 <script src="wrapped.js"></script>
 </body>

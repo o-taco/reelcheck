@@ -83,6 +83,15 @@ $(".close").addEventListener("click", () => {
   $(".open").hidden = false;
 });
 $(".go").addEventListener("click", () => (checking ? checking.cancel() : check(pickVideo())));
+
+// Reloading or updating the extension leaves this copy of the script on the page, cut off from the extension:
+// every chrome.* call would throw "Extension context invalidated". Say so instead, and stop Auto.
+function alive() {
+  if (chrome.runtime?.id) return true;
+  setStatus("ReelCheck was updated. Refresh this tab to keep checking.", true);
+  $("input[name=auto]").checked = false;
+  return false;
+}
 chrome.storage.local.get(["method", "auto", "hideOverlay", "ahead"]).then(({ method, auto, hideOverlay, ahead }) => {
   if (ahead) $("select[name=ahead]").value = String(ahead);
   $("input[name=overlay]").checked = !hideOverlay;
@@ -92,29 +101,32 @@ chrome.storage.local.get(["method", "auto", "hideOverlay", "ahead"]).then(({ met
   if (auto) openPanel();  // auto-check was on last time: carry on
 });
 for (const input of root.querySelectorAll("input[name=method]")) {
-  input.addEventListener("change", () => chrome.storage.local.set({ method: input.value }));
+  input.addEventListener("change", () => alive() && chrome.storage.local.set({ method: input.value }));
 }
 $("input[name=auto]").addEventListener("change", () => {
+  if (!alive()) return;
   chrome.storage.local.set({ auto: autoOn() });
   checking?.cancel();
   showAuto();
 });
 // More ahead: ready sooner on long reels, but more downloads and more work wasted on reels you skip.
 $("select[name=ahead]").addEventListener("change", (event) => {
-  chrome.storage.local.set({ ahead: Number(event.target.value) });
+  if (alive()) chrome.storage.local.set({ ahead: Number(event.target.value) });
 });
 // Hiding the overlay doesn't stop checking: results still go to the panel and to Wrapped.
 $("input[name=overlay]").addEventListener("change", () => {
-  chrome.storage.local.set({ hideOverlay: !$("input[name=overlay]").checked });
+  if (alive()) chrome.storage.local.set({ hideOverlay: !$("input[name=overlay]").checked });
 });
-$(".wrapped").addEventListener("click", () => chrome.runtime.sendMessage({ kind: "wrapped" }));
+$(".wrapped").addEventListener("click", () => alive() && chrome.runtime.sendMessage({ kind: "wrapped" }));
 chrome.storage.local.get("laptopSecret").then(({ laptopSecret }) => { $("input[name=secret]").value = laptopSecret || ""; });
 $("input[name=secret]").addEventListener("change", async () => {
+  if (!alive()) return;
   await chrome.storage.local.set({ laptopSecret: $("input[name=secret]").value.trim() });
   askInfo();
 });
 
 function askInfo() {  // Local works only while our laptop is on
+  if (!alive()) return;
   const port = chrome.runtime.connect();
   port.onMessage.addListener(({ local }) => {
     const input = $('input[value="local"]');
@@ -143,6 +155,7 @@ function showAuto() {
 
 // Checks the reel on screen, by hand (the "Check this reel" button).
 async function check(video) {
+  if (!alive()) return;
   if (!video) return setStatus("Play a reel first, then press Check.", true);
   const method = $("input[name=method]:checked").value;
   if (!(video.duration <= MAX_SECONDS)) {
@@ -245,6 +258,7 @@ function fileFor(video) {
 
 // Wrapped (wrapped.html) reads these: only scores, evidence and the summary, never the video or its address.
 async function saveForWrapped(data) {
+  if (!alive()) return;
   const { history = [] } = await chrome.storage.local.get("history");
   history.push({ at: Date.now(), site: location.hostname.replace("www.", ""), scores: data.scores,
                  summary: data.summary || "", duration: data.duration || 0,

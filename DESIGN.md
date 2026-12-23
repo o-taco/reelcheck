@@ -208,6 +208,17 @@ Every corner is square (`rounded.none`). Borders are solid ink, except the empty
 ### Reduced motion
 - With `prefers-reduced-motion: reduce`, the card shows without the draw-in, and the loading meter is a still full bar.
 
+## Feed receipt (extension/wrapped.html)
+
+The one surface where colour fills the page, agreed with the team for a Wrapped-style feel. Same material otherwise: Archivo (self-hosted in `extension/fonts/`), square corners, no shadows or glows.
+
+- **Fields:** each part of the receipt has a full-page colour: ink, brand blue, or the colour of the category it is about (selective edits on a darker green `#0b7358` so white text passes contrast). Two parts in a row never share a colour. Text on fields is white.
+- **The receipt:** a paper strip (`paper`) with a torn top edge, rising out of a black printer slot at the bottom of its column. Each part prints by growing in small steps (`steps()`), like a thermal printer. Parts are split by a 2px dashed ink rule. Category names carry three small squares filled with their colour (the average level), like the overlay's chips. Numbers are tabular.
+- **Field words:** condensed 900 capitals up to 96px on the left (top on phones), with one normal-width sentence under them; they wipe in when a part prints.
+- **Story bars** across the top, one per part. After the last part the receipt tears off (torn bottom edge, lifts and tilts) and the actions appear.
+- **Motion:** each new colour floods up from the bottom (down from the top when going back); field words rise one by one out of clipped lines; numbers count up as their line prints; level squares stamp in; the barcode draws left to right; the feed type spins through the others before it stamps down; the slot shakes while printing; the tear springs and throws square confetti in the category colours. Print button nudges after 4 s idle. All of it is off with reduced motion.
+- **Share card:** 1080x1920, the feed type's colour field, the receipt drawn on it.
+
 ## Do's and Don'ts
 
 ### Do:

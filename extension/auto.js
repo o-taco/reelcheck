@@ -44,6 +44,7 @@ function queue() {
 }
 
 function start(url) {
+  if (!alive()) return;
   const port = chrome.runtime.connect();
   running = { url, port };
   const ping = setInterval(() => port.postMessage({ kind: "ping" }), 10_000);  // keeps the worker awake
