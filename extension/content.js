@@ -33,7 +33,7 @@ root.innerHTML = `
       <label><input type="radio" name="method" value="local" disabled> Local</label>
       <label><input type="radio" name="method" value="zeroshot" disabled> Zero-shot</label>
     </div>
-    <label class="auto"><input type="checkbox" name="auto" disabled> Auto: check every reel, and the next ones ahead (Local)</label>
+    <label class="auto"><input type="checkbox" name="auto" disabled> Auto: check every reel, and the next ones ahead (Local or Zero-shot)</label>
     <label class="auto">Check ahead
       <select name="ahead"><option value="2">2 reels</option><option value="5">5 reels</option><option value="10">10 reels</option></select>
     </label>
@@ -52,8 +52,9 @@ root.innerHTML = `
       <label>LOCAL_SECRET <input type="password" name="secret" autocomplete="off"></label>
       <p>Only on the laptop that runs local_server.py: the extension then talks to it directly, which is
       faster and doesn't count toward the daily limit. Leave empty to go through the website's server.</p>
-      <p>Zero-shot (pretrained models, no LLM, first 30 s only) works while zeroshot/serve.py runs on this
-      laptop. Its results are not saved for Wrapped: it isn't calibrated yet.</p>
+      <p>Zero-shot (pretrained models, no LLM, first 30 s only) works while zeroshot/serve.py runs: on this
+      laptop directly, or through the website's server. Its thresholds aren't calibrated yet, so Wrapped
+      says which method checked each reel, and can print a receipt for one method alone.</p>
     </details>
     <footer>Rates the techniques, not whether the reel is true. AI makes mistakes.</footer>
   </section>`;
@@ -63,11 +64,10 @@ document.documentElement.append(host);
 let checking = null;  // { cancel } while recording or waiting for the server
 const finished = new Map();  // file address -> result: shown again on scrolling back, and drawn by overlay.js
 
-function remember(url, data) {  // a finished result: kept for this page, and saved for Wrapped
+function remember(url, data) {  // a finished result: kept for this page, and saved for Wrapped (with its method)
   finished.set(url, data);
   if (finished.size > 200) finished.delete(finished.keys().next().value);
-  // Wrapped doesn't record methods, so uncalibrated zero-shot scores would mix into the feed profile
-  if (data.method !== "zeroshot") saveForWrapped(data);
+  saveForWrapped(data);
 }
 
 // YouTube is one page that changes address, so the button shows only on Shorts.
@@ -133,31 +133,39 @@ function askInfo() {  // Local works only while our laptop is on, Zero-shot only
   if (!alive()) return;
   const port = chrome.runtime.connect();
   port.onMessage.addListener(({ local, zeroshot }) => {
-    const zs = $('input[value="zeroshot"]');
-    zs.disabled = !zeroshot;
-    if (!zeroshot && zs.checked) $('input[value="direct"]').checked = true;
-    zs.parentElement.title = zeroshot ? "" : "Off: run .\\win.ps1 serve.py in the zeroshot folder on this laptop.";
-    const input = $('input[value="local"]');
-    input.disabled = !local;
-    if (!local && input.checked) $('input[value="direct"]').checked = true;
-    input.parentElement.title = local ? "" : "Off right now: it only runs while our laptop is on.";
-    $("input[name=auto]").disabled = !local;
-    $(".auto").title = input.parentElement.title;
+    Object.assign(available, { local, zeroshot });
+    $('input[value="zeroshot"]').parentElement.title = zeroshot ? ""
+      : "Off: run .\\win.ps1 serve.py in the zeroshot folder on our laptop.";
+    $('input[value="local"]').parentElement.title = local ? "" : "Off right now: it only runs while our laptop is on.";
+    $("input[name=auto]").disabled = !local && !zeroshot;
+    $(".auto").title = local || zeroshot ? "" : "Needs Local or Zero-shot, and both are off right now.";
     showAuto();
     port.disconnect();
   });
   port.postMessage({ kind: "info" });
 }
 
-// Auto-check is Local only: Gemini costs money per reel. The checking itself is in auto.js.
-// It keeps going with the panel closed: the overlay on the video is the main view.
+// Auto-check uses Local or Zero-shot, which run on our laptop: Gemini costs money per reel. The checking itself
+// is in auto.js. It keeps going with the panel closed: the overlay on the video is the main view.
+const available = { local: false, zeroshot: false };  // from askInfo
+const ON_LAPTOP = ["local", "zeroshot"];
 const autoOn = () => $("input[name=auto]").checked && !$("input[name=auto]").disabled;
 
+// The method Auto uses: the one picked if it's Local or Zero-shot, otherwise whichever of them works.
+const autoMethod = () => {
+  const picked = $("input[name=method]:checked").value;
+  return ON_LAPTOP.includes(picked) && available[picked] ? picked : available.local ? "local" : "zeroshot";
+};
 function showAuto() {
   const on = autoOn();
   $(".go").hidden = on;
-  $(".methods").classList.toggle("locked", on);
-  if (on) $('input[value="local"]').checked = true;
+  // Off methods can't be picked; with Auto on, only Local and Zero-shot can.
+  for (const input of root.querySelectorAll("input[name=method]")) {
+    input.disabled = ON_LAPTOP.includes(input.value) ? !available[input.value] : on;
+  }
+  const picked = $("input[name=method]:checked");
+  if (on) $(`input[value="${autoMethod()}"]`).checked = true;
+  else if (picked.disabled) $('input[value="direct"]').checked = true;
   if (!on && !checking) setStatus("");
 }
 
@@ -268,7 +276,7 @@ function fileFor(video) {
 async function saveForWrapped(data) {
   if (!alive()) return;
   const { history = [] } = await chrome.storage.local.get("history");
-  history.push({ at: Date.now(), site: location.hostname.replace("www.", ""), scores: data.scores,
+  history.push({ at: Date.now(), site: location.hostname.replace("www.", ""), method: data.method, scores: data.scores,
                  summary: data.summary || "", duration: data.duration || 0,
                  evidence: (data.evidence || []).map(({ category, channel, evidence }) => ({ category, channel, evidence })) });
   await chrome.storage.local.set({ history: history.slice(-2000) });

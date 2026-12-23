@@ -44,6 +44,8 @@ def lines_of(response):
 def web(monkeypatch):
     monkeypatch.setattr(api, "daily_limit", api.DailyLimit())
     monkeypatch.setattr(api, "local_checked", {"at": -1e9, "on": False})
+    monkeypatch.setattr(api, "zeroshot_checked", {"at": -1e9, "on": False})
+    monkeypatch.delenv("ZEROSHOT_URL", raising=False)
     monkeypatch.setenv("LOCAL_SECRET", "s3cret")
     return TestClient(api.app)
 
@@ -51,10 +53,11 @@ def web(monkeypatch):
 @pytest.fixture
 def laptop(monkeypatch):
     """Stands in for the tunnel and the laptop. Set .answer, read .sent."""
-    fake = type("Laptop", (), {"answer": Answer(200, lines=[SCORES, {"result": RESULT}]), "sent": []})()
+    fake = type("Laptop", (), {"answer": Answer(200, lines=[SCORES, {"result": RESULT}]), "sent": [], "methods": []})()
 
-    def open_laptop(reel, ip=""):
+    def open_laptop(reel, ip="", method="local"):
         fake.sent.append(reel if isinstance(reel, str) else reel.name)
+        fake.methods.append(method)
         return type("Client", (), {"close": lambda self: None})(), fake.answer
 
     monkeypatch.setattr(api, "LOCAL_URL", "https://laptop.example")
@@ -267,3 +270,50 @@ def test_the_laptop_never_downloads_other_addresses(laptop_server):
     password = {"Authorization": "Bearer s3cret"}
     answer = laptop_server.post("/analyze", data={"link": "http://127.0.0.1:7861/health"}, headers=password)
     assert answer.status_code == 400 and "isn't an Instagram or TikTok" in answer.json()["detail"]
+
+
+# ---------- Zero-shot, on the laptop behind the same tunnel (zeroshot/serve.py) ----------
+
+ZS_RESULT = {**GOOD_ANSWER, "method": "zeroshot", "model": "zero-shot, no LLM", "duration": 2.0, "seconds": 9.0}
+
+
+def test_zeroshot_goes_to_the_laptop_at_its_own_path(web, reel, laptop):
+    laptop.answer = Answer(200, lines=[{"result": ZS_RESULT}])
+    response = web.post("/analyze", files={"file": ("reel.mp4", reel.read_bytes())}, data={"method": "zeroshot"},
+                        headers=SITE)
+    assert response.status_code == 200 and lines_of(response)[-1]["result"]["method"] == "zeroshot"
+    assert laptop.methods == ["zeroshot"] and api.laptop_url("zeroshot") == "https://laptop.example/zeroshot"
+    assert sum(api.daily_limit.used.values()) == 1
+
+
+def test_zeroshot_is_off_without_a_laptop(web, reel):
+    response = web.post("/analyze", files={"file": ("reel.mp4", reel.read_bytes())}, data={"method": "zeroshot"},
+                        headers=SITE)
+    assert response.status_code == 502 and "Zero-shot is off" in response.json()["detail"]
+    assert web.get("/info").json()["zeroshot"] is False
+
+
+def test_info_says_whether_zeroshot_answers(web, laptop, monkeypatch):
+    asked = []
+
+    def get(url, headers, timeout):
+        asked.append(url)
+        return Answer(200, {"status": "ok"}) if url.endswith("/zeroshot/health") else Answer(530, {})
+
+    monkeypatch.setattr(api.httpx2, "get", get)
+    info = web.get("/info").json()
+    assert info["zeroshot"] is True and info["local"] is False
+    assert "https://laptop.example/zeroshot/health" in asked
+
+
+def test_zeroshot_refusals_say_zeroshot_is_off(web, reel, laptop):
+    laptop.answer = Answer(530, body={})
+    response = web.post("/analyze", files={"file": ("reel.mp4", reel.read_bytes())}, data={"method": "zeroshot"},
+                        headers=SITE)
+    assert response.status_code == 502 and response.json()["detail"] == api.ZEROSHOT_OFF
+
+
+def test_instagram_links_stay_local_only(web, laptop):
+    response = web.post("/analyze", data={"method": "zeroshot", "link": "https://www.instagram.com/reel/DAbc12_-x/"},
+                        headers=SITE)
+    assert response.status_code == 400 and laptop.sent == []

@@ -40,7 +40,8 @@ Planned later: score vectors → k-means clusters → a shareable "FYP Wrapped" 
   as it plays; `local_server.py` stops a visitor's older reel when their newer one comes in (`X-Visitor`).
 - `labels/`: human label CSVs. `results/`, `reels/` and `models/` are gitignored.
 - `zeroshot/`: ZERO-SHOT method, an experiment (not the Gemma LOCAL method). Pretrained models + rules, no LLM, no API, own venv
-  (`zeroshot/.venv`). Too heavy for the server: never import it from `backend/`. `classify.py --results`
+  (`zeroshot/.venv`). Too heavy for the server: never import it from `backend/`. `app.py` only forwards
+  `method=zeroshot` to `serve.py` on the laptop (port 7862, behind `LOCAL_SECRET`, tunnel path `/zeroshot`). `classify.py --results`
   writes the shared result format for `compare.py`. Its thresholds must be calibrated (`evaluate.py`)
   on clips that are not in the final comparison.
 

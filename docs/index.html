@@ -193,6 +193,7 @@
     .wordmark { font-size: 28px; width: 100%; }
     .methods { margin: 0; width: 100%; }
     .methods label { flex: 1; min-width: 0; padding: 8px 4px; text-align: center; }
+    .methods label { flex: auto; white-space: nowrap; font-size: clamp(13px, 3.6vw, 17px); }  /* five methods on one line */
     .pick { width: 100%; text-align: center; }
     main { grid-template-columns: 1fr; grid-template-areas: "card" "stage" "rest"; }
     .stage { padding: 0 var(--side) 8px; border-right: 0; }
@@ -221,6 +222,7 @@
     <label title="Software measures the cuts and sound first, then the AI model judges them"><input type="radio" name="method" value="grounded">Grounded</label>
     <label title="The reel becomes a script, then gets scored"><input type="radio" name="method" value="text">Text</label>
     <label class="off" id="local" title="Gemma, an open model, on our laptop. Works only while the laptop is on"><input type="radio" name="method" value="local" disabled>Local</label>
+    <label class="off" id="zeroshot" title="Small pretrained models and rules, no language model, on our laptop. Works only while it runs"><input type="radio" name="method" value="zeroshot" disabled>Zero-shot</label>
   </fieldset>
   <label class="pick" id="pick"><input type="file" id="file" accept=".mp4,.mov,.m4v,.webm"><span id="pick-text">Check a reel</span></label>
 </header>
@@ -278,7 +280,7 @@ const CATEGORIES = [
   ["emotional_cues", "Emotional cues"],
   ["exaggeration", "Exaggeration"],
 ];
-const METHODS = { direct: "Direct", grounded: "Grounded", text: "Text", local: "Local" };
+const METHODS = { direct: "Direct", grounded: "Grounded", text: "Text", local: "Local", zeroshot: "Zero-shot" };
 const CHANNELS = { transcript: "Words", audio: "Sound", visual: "Visuals" };
 const LEVELS = ["None", "Mild", "Clear", "Heavy"];
 const EXAMPLE = { selective_edits: 1, loaded_words: 3, emotional_cues: 2, exaggeration: 0 };
@@ -301,6 +303,7 @@ const limits = { upload_mb: 50, video_seconds: 180 };
 let videoUrl = null, busy = false, duration = 0, lastReel = null;
 let player = null;  // YouTube's player, while a Short is on screen
 let localOn = false;  // the laptop with the local model is on (from /info)
+let zeroshotOn = false;  // the laptop runs zero-shot (zeroshot/serve.py, from /info)
 
 // Wakes a sleeping server while the visitor picks a file, and fetches the real limits.
 // While Local is off, asks again every 30 s for 10 minutes, in case the laptop comes on (or was slow to answer).
@@ -313,9 +316,14 @@ function checkHealth() {
     $("local").classList.toggle("off", !localOn);
     $("local").title = localOn ? "Gemma, an open model, on our laptop" : "Off right now: it only works while our laptop is on";
     if (!busy) $("local").querySelector("input").disabled = !localOn;
+    zeroshotOn = Boolean(health.zeroshot);
+    $("zeroshot").classList.toggle("off", !zeroshotOn);
+    $("zeroshot").title = zeroshotOn ? "Small pretrained models and rules, no language model, on our laptop"
+      : "Off right now: it only works while our laptop runs it";
+    if (!busy) $("zeroshot").querySelector("input").disabled = !zeroshotOn;
     $("limits").textContent = `MP4, MOV or WebM · up to ${limits.upload_mb} MB and ${limits.video_seconds} seconds`;
   }).catch(() => {}).finally(() => {
-    if (!localOn && healthChecks < 20) setTimeout(checkHealth, 30_000);
+    if ((!localOn || !zeroshotOn) && healthChecks < 20) setTimeout(checkHealth, 30_000);
   });
 }
 const firstHealth = checkHealth();
@@ -591,7 +599,7 @@ function setBusy(on) {
   for (const id of ["file", "link", "link-go"]) $(id).disabled = on;
   $("pick").classList.toggle("busy", on);
   $("meter").hidden = !on;
-  for (const input of document.querySelectorAll(".methods input")) input.disabled = on || (input.value === "local" && !localOn);
+  for (const input of document.querySelectorAll(".methods input")) input.disabled = on || (input.value === "local" && !localOn) || (input.value === "zeroshot" && !zeroshotOn);
 }
 
 // Finished results are kept in this browser, so the same reel opens instantly next time, even
@@ -669,7 +677,7 @@ async function check(reel, fresh = false) {
   }
   $("timeline-section").hidden = true;
   $("note").hidden = true;
-  const waiting = { text: "Usually 10 to 60 seconds", local: "Usually 5 to 20 seconds" };
+  const waiting = { text: "Usually 10 to 60 seconds", local: "Usually 5 to 20 seconds", zeroshot: "Usually 10 to 30 seconds" };
   fillCard(null, "waiting", waiting[method] || "Quick look first, then a careful check");
   const started = Date.now();
   const waited = () => (Date.now() - started) / 1000;  // what the visitor waited, uploads included

@@ -50,7 +50,6 @@ header strong { font-size: 22px; font-weight: 900; font-stretch: 70%; }
 
 .methods { display: flex; gap: 16px; margin-bottom: 10px; font-weight: 700; font-size: 14px; }
 .methods label:has(input:disabled) { color: var(--muted); }
-.methods.locked { opacity: 0.5; pointer-events: none; }  /* auto-check always uses Local */
 
 .auto { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 14px; }
 .auto:has(input:disabled) { color: var(--muted); }

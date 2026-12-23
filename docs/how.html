@@ -760,18 +760,22 @@
   <div class="wrap">
     <p class="kicker reveal"><b>09</b>Is it right?</p>
     <h2 class="display reveal d1">Measured against people</h2>
-    <p class="intro reveal d2">We label reels by hand in our own labeling tool, then compare each method with our labels using Cohen’s kappa: 1 means perfect agreement, 0 means no better than guessing. We wrote the statistics ourselves in <code>compare.py</code> so we can explain every line.</p>
-    <div class="chart reveal d3" id="kappa-chart">
-      <h3 class="display">Agreement with our labels (weighted kappa)</h3>
-      <div class="hbar"><span><b>Local, 5 entertainment Shorts</b></span><div class="track-bar"><i class="fill now" style="--w:63%"></i><b class="num val" style="--w:63%">0.63</b><i class="limit" style="--w:60%"><span>target 0.6</span></i></div></div>
-      <div class="hbar"><span>Local, all 12 labeled reels</span><div class="track-bar"><i class="fill" style="--w:30%"></i><b class="num val" style="--w:30%">0.30</b><i class="limit" style="--w:60%"></i></div></div>
-      <div class="hbar"><span>Text, all 12 labeled reels</span><div class="track-bar"><i class="fill" style="--w:11%"></i><b class="num val" style="--w:11%">0.11</b><i class="limit" style="--w:60%"></i></div></div>
-      <div class="hbar"><span>Local, 7 news reels</span><div class="track-bar"><i class="fill" style="--w:6%"></i><b class="num val" style="--w:6%">0.06</b><i class="limit" style="--w:60%"></i></div></div>
-      <div class="hbar"><span>Text vs Local, 17 unlabeled reels</span><div class="track-bar"><i class="fill" style="--w:10%"></i><b class="num val" style="--w:10%">~0.1</b><i class="limit" style="--w:60%"></i></div></div>
+    <p class="intro reveal d2">We label reels by hand in our own labeling tool, then check each method against our labels two ways: did it spot the technique at all (F1, where 1 is perfect), and did its 0–3 score land within one level of ours. A method that answers 1 for everything does no work, so it is the bar to beat. We wrote the statistics ourselves in <code>compare.py</code> so we can explain every line.</p>
+    <div class="chart reveal d3" id="f1-chart">
+      <h3 class="display">Spotted the technique (F1)</h3>
+      <div class="hbar"><span><b>Local (Gemma 4 on our laptop)</b></span><div class="track-bar"><i class="fill now" style="--w:64.8%"></i><b class="num val" style="--w:64.8%">0.79</b></div></div>
+      <div class="hbar"><span>Always answer 1 (does no work)</span><div class="track-bar"><i class="fill" style="--w:57.4%;background:repeating-linear-gradient(135deg,#8a857a 0 5px,#c9c3b6 5px 10px)"></i><b class="num val" style="--w:57.4%">0.70</b></div></div>
+      <div class="hbar"><span>Text (no language model)</span><div class="track-bar"><i class="fill" style="--w:41.8%"></i><b class="num val" style="--w:41.8%">0.51</b></div></div>
+      <div class="hbar"><span>Gemini 3.6 Flash (Direct)</span><div class="track-bar"><i class="fill" style="--w:32.8%"></i><b class="num val" style="--w:32.8%">0.40</b></div></div>
+      <h3 class="display" style="margin-top:34px">Within one level of our score</h3>
+      <div class="hbar"><span><b>Local (Gemma 4 on our laptop)</b></span><div class="track-bar"><i class="fill now" style="--w:82.0%"></i><b class="num val" style="--w:82.0%">100%</b></div></div>
+      <div class="hbar"><span>Always answer 1 (does no work)</span><div class="track-bar"><i class="fill" style="--w:79.5%;background:repeating-linear-gradient(135deg,#8a857a 0 5px,#c9c3b6 5px 10px)"></i><b class="num val" style="--w:79.5%">97%</b></div></div>
+      <div class="hbar"><span>Gemini 3.6 Flash (Direct)</span><div class="track-bar"><i class="fill" style="--w:72.2%"></i><b class="num val" style="--w:72.2%">88%</b></div></div>
+      <div class="hbar"><span>Text (no language model)</span><div class="track-bar"><i class="fill" style="--w:49.2%"></i><b class="num val" style="--w:49.2%">60%</b></div></div>
       <div class="duel-notes">
-        <p><b>Did it find the technique at all?</b> F1 on the 12 reels: Local 0.74, Text 0.53. Local is best on loaded words (κ 0.51, F1 0.95).</p>
-        <p><b>Small and early.</b> 12 reels, one labeler. Text isn’t calibrated yet and reads only the first 30 s. News reels are hard for both.</p>
-        <p><b>Gemini next.</b> Direct is being scored on the same 12 reels; Google’s free tier allows 20 requests a day.</p>
+        <p><b>Same 10 reels for every bar.</b> 5 entertainment Shorts and 5 news reels, labeled by one of us. Small, so a reel or two can move a number.</p>
+        <p><b>News is harder.</b> Local spots techniques in Shorts with F1 0.95, in news reels 0.64. Within one level is easy on a 0–3 scale, which is why guessing scores 97%.</p>
+        <p><b>Early versions.</b> Gemini is 3.6 Flash, not the site’s 3.8 (free tier: 20 requests a day), and marked most techniques absent. Text isn’t calibrated yet and reads only the first 30 s.</p>
       </div>
     </div>
   </div>
@@ -995,7 +999,7 @@ const METHODS = [
            ["Stream", "Scores first", "Taken the moment they’re written"],
            ["Out", "Evidence follows", "Same checker as the others"]],
     facts: [["Why it exists", "No API key, no daily limit, nothing leaves the laptop, and a model we can fine-tune."],
-            ["What we found", "Fine on entertainment Shorts (kappa 0.67), poor on news (about 0.3): it treats normal news editing as removing context."],
+            ["What we found", "Spots techniques well in entertainment Shorts (F1 0.95), less in news reels (0.64): it treats normal news editing as removing context."],
             ["Hint from the data", "A quarter of the frames barely changed its scores, so it leans on sound and words."]] },
   { id: "text", name: "Text", meta: "Raymond’s method · pretrained models + rules, no LLM (zero-shot)",
     flow: [["Input", "First 30 s", "Video and sound"],

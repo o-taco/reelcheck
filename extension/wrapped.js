@@ -25,6 +25,10 @@ const TYPES = {
   exaggeration: ["The Everything Is Huge Club", "Nothing in your feed is ever just normal."],
 };
 const LEVELS = ["None", "Mild", "Clear", "Heavy"];
+// Which method checked each reel (content.js saves it; reels saved before that have none).
+const METHODS = { local: "Local", zeroshot: "Zero-shot", direct: "Gemini", quick: "Quick look", text: "Text",
+                  grounded: "Grounded", none: "Not recorded" };
+const methodOf = (r) => (r.method in METHODS ? r.method : "none");
 const SITE = "o-taco.github.io/reelcheck";
 
 const $ = (id) => document.getElementById(id);
@@ -155,7 +159,10 @@ function summarize(history) {
   const seconds = history.reduce((s, r) => s + (r.duration || 0), 0);
   const perReel = history.reduce((s, r) => s + total(r), 0) / n;
 
-  return { n, average, levels, usedPct, share, mix, combo, top, kind, quotes, spread, middle, worst, worstTop,
+  const methods = {};
+  for (const r of history) methods[methodOf(r)] = (methods[methodOf(r)] || 0) + 1;
+
+  return { n, average, levels, methods: Object.entries(methods).sort((a, b) => b[1] - a[1]), usedPct, share, mix, combo, top, kind, quotes, spread, middle, worst, worstTop,
            blocks, hardest, seconds, perReel,
            sites: Object.entries(sites).sort((a, b) => b[1] - a[1]).map(([site, count]) => [site, pct(count)]),
            from: day(history[0].at), to: day(history.at(-1).at) };
@@ -170,7 +177,7 @@ const clock = (h) => new Date(2000, 0, 1, h).toLocaleTimeString("en", { hour: "n
 
 // ---------- the receipt's parts ----------
 
-function parts(s, example) {
+function parts(s, example, only) {
   const type = TYPES[s.kind];
   const list = [];
 
@@ -187,6 +194,9 @@ function parts(s, example) {
   facts.append(line("Reels checked", num(s.n)));
   if (s.seconds) facts.append(line("Time watched", watched(s.seconds)));
   facts.append(line("Sites", String(s.sites.length)));
+  // Methods score differently (Zero-shot isn't calibrated yet), so the receipt says which ones it mixes.
+  for (const [id, count] of s.methods) facts.append(line(`Checked by ${METHODS[id]}`, `${count} reels`));
+  if (only) facts.append(el("div", "muted", `Only reels checked by ${METHODS[only]}.`));
   head.append(facts);
   list.push({ field: "ink", big: "Your feed, wrapped",
               small: `${s.n} ${example ? "example " : ""}reels, ${s.from} to ${s.to}. Tap to print the rest.`, node: head });
@@ -586,11 +596,16 @@ function empty() {
 }
 
 async function start() {
-  const example = new URLSearchParams(location.search).has("example");
-  const history = example ? madeUp() : (await chrome.storage.local.get("history")).history || [];
+  const query = new URLSearchParams(location.search);
+  const example = query.has("example");
+  const everything = example ? madeUp() : (await chrome.storage.local.get("history")).history || [];
+  // ?method=zeroshot (or local, ...) prints a receipt for one method only.
+  const only = query.get("method") in METHODS ? query.get("method") : null;
+  const history = only ? everything.filter((r) => methodOf(r) === only) : everything;
   if (!history.length) return empty();
   const s = summarize(history);
-  list = parts(s, example);
+  list = parts(s, example, only);
+  methodChoices(everything, only);
   controls();
   $("card").addEventListener("click", () => shareCard(s, list[2].field, example));
   $("clear").hidden = example;
@@ -600,6 +615,25 @@ async function start() {
     location.reload();
   });
   setTimeout(print, still ? 0 : 350);
+}
+
+// With more than one method in the history: buttons to print a receipt for each one alone, or all of them.
+function methodChoices(history, only) {
+  const used = [...new Set(history.map(methodOf))];
+  if (used.length < 2) return;
+  const go = (method) => {
+    const query = new URLSearchParams(location.search);
+    if (method) query.set("method", method); else query.delete("method");
+    location.search = query.toString();
+  };
+  const buttons = [...(only ? [["All methods", null]] : []),
+                   ...used.filter((id) => id !== only).map((id) => [`Only ${METHODS[id]}`, id])];
+  for (const [text, method] of buttons) {
+    const button = el("button", "act quiet", text);
+    button.type = "button";
+    button.addEventListener("click", () => go(method));
+    $("clear").before(button);
+  }
 }
 
 // Made-up reels for ?example: a fixed seed, so the demo always prints the same receipt.
@@ -616,7 +650,7 @@ function madeUp() {
     const level = (bias) => Math.min(3, Math.floor(rand() * 2.4 + bias + late * rand()));
     const scores = { selective_edits: level(0.2), loaded_words: level(0.9), emotional_cues: level(0.6), exaggeration: level(0.4) };
     const evidence = scores.loaded_words ? [{ category: "loaded_words", channel: "transcript", evidence: `Says "${pick(words)}"` }] : [];
-    return { at, site: pick(sites), scores, duration: 12 + Math.floor(rand() * 50), evidence,
+    return { at, site: pick(sites), method: rand() < 0.75 ? "local" : "zeroshot", scores, duration: 12 + Math.floor(rand() * 50), evidence,
              summary: "Example: a reel that stacks charged words over dramatic music to make a small story feel huge." };
   });
 }

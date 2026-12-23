@@ -13,7 +13,8 @@ const SERVER_URL = "https://reelcheck-zaxn.onrender.com";
 // On the laptop that runs local_server.py, with its password in the panel's settings, Local skips Render:
 // no upload to Render and back, and no daily limit. local_server.py only listens on this computer.
 const LAPTOP_URL = "http://127.0.0.1:7861";
-// Zero-shot runs only while zeroshot/serve.py runs on this computer (.\win.ps1 serve.py). Not through Render.
+// Zero-shot runs while zeroshot/serve.py runs on our laptop (.\win.ps1 serve.py). On that laptop the extension
+// asks it directly; anywhere else it goes through Render, which forwards it there like Local.
 const ZEROSHOT_URL = "http://127.0.0.1:7860";
 const laptopSecret = async () => (await chrome.storage.local.get("laptopSecret")).laptopSecret || "";
 const WAKING = "Can't reach the server. It may be waking up, so wait a minute and try again.";
@@ -32,13 +33,13 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (message) => {
     if (message.kind === "info") {
       const secret = await laptopSecret();
+      const server = fetch(`${SERVER_URL}/info`, { signal: stop.signal }).then((r) => r.json()).catch(() => ({}));
       const local = secret
         ? await fetch(`${LAPTOP_URL}/health`, { headers: { Authorization: `Bearer ${secret}` }, signal: stop.signal })
           .then((r) => r.json()).then((h) => h.status === "ok").catch(() => false)  // "loading" while Gemma starts
-        : await fetch(`${SERVER_URL}/info`, { signal: stop.signal }).then((r) => r.json()).then((i) => i.local).catch(() => false);
-      const zeroshot = await fetch(`${ZEROSHOT_URL}/zeroshot`, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(2000)]) })
-        .then((r) => r.ok).catch(() => false);
-      send({ kind: "info", local: Boolean(local), zeroshot });
+        : (await server).local;
+      const here = await zeroShotHere(stop.signal);
+      send({ kind: "info", local: Boolean(local), zeroshot: here || Boolean((await server).zeroshot) });
     }
     if (message.kind === "check") {
       const { reel, method } = message;
@@ -70,7 +71,7 @@ chrome.runtime.onConnect.addListener((port) => {
 
 // The same request the website makes. Always answers with { data } or { problem }.
 async function ask(reel, method, giveUpMs, stop, onScores = () => {}) {
-  if (method === "zeroshot") return askZeroShot(reel, giveUpMs, stop);
+  if (method === "zeroshot" && await zeroShotHere(stop)) return askZeroShot(reel, giveUpMs, stop);
   const secret = method === "local" && await laptopSecret();
   const body = new FormData();
   body.append("method", method);
@@ -96,13 +97,18 @@ async function ask(reel, method, giveUpMs, stop, onScores = () => {}) {
   }
 }
 
+// Is zeroshot/serve.py running on this computer?
+const zeroShotHere = (stop) => fetch(`${ZEROSHOT_URL}/zeroshot`, { signal: AbortSignal.any([stop, AbortSignal.timeout(2000)]) })
+  .then((r) => r.ok).catch(() => false);
+
 // serve.py answers the website's Text tab with zero-shot, so the reel goes there as method=text.
+// X-Visitor: a newer reel from the extension (Auto, scrolling on) stops the older one there, like on the laptop.
 async function askZeroShot(reel, giveUpMs, stop) {
   const body = new FormData();
   body.append("method", "text");
   body.append("file", reel.file, reel.file.type.includes("webm") ? "reel.webm" : "reel.mp4");
   try {
-    const response = await fetch(`${ZEROSHOT_URL}/analyze`, { method: "POST", body,
+    const response = await fetch(`${ZEROSHOT_URL}/analyze`, { method: "POST", body, headers: { "X-Visitor": "extension" },
                                                              signal: AbortSignal.any([stop, AbortSignal.timeout(giveUpMs)]) });
     const data = await response.json().catch(() => ({}));
     return response.ok && data.scores ? { data: { ...data, method: "zeroshot" } } : { problem: errorMessage(response.status, data.detail) };

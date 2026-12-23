@@ -12,8 +12,9 @@ We built two methods and compare both against human labels:
   scores only the written script, with the same rubric and prompt rules as Direct.
 - **Zero-shot** (experiment, `zeroshot/`): no LLM and no API. Pretrained models (Whisper, OCR, CLAP,
   a propaganda-technique BERT, zero-shot NLI) plus simple rules, about 3-12 s per 30 s reel on a desktop CPU.
-  It runs on our own computer only, not on the website's server: `zeroshot/serve.py` serves the website
-  with its Text tab running zero-shot. See `zeroshot/README.md`.
+  It runs on our own computer only, never on the website's server: `zeroshot/serve.py` serves the website
+  with its Text tab running zero-shot, and answers the extension's and the website's **Zero-shot** button
+  (Render forwards those to the laptop, like Local). See `zeroshot/README.md` and "Zero-shot on the website" below.
 
 Website: https://o-taco.github.io/reelcheck
 
@@ -150,6 +151,20 @@ Close the window to turn Local off again. `tailscale funnel --https=443 off` clo
 
 The laptop scores one reel at a time. A second visitor waits up to a minute, then gets "busy".
 
+### Zero-shot on the website
+
+The **Zero-shot** button (website, extension, phone) works while `zeroshot/serve.py` runs on the laptop. With
+`LOCAL_SECRET` in `.env`, serve.py also listens on 127.0.0.1:7862, behind the same password, and Render forwards
+Zero-shot reels to `LOCAL_URL` + `/zeroshot`. Once, put that path on the tunnel:
+
+```powershell
+tailscale funnel --bg --set-path /zeroshot http://127.0.0.1:7862
+```
+
+Then, each time, from `zeroshot/`: `.\win.ps1 serve.py`. Render needs nothing new (set `ZEROSHOT_URL` only if
+Zero-shot lives at another address). On the laptop itself the extension asks serve.py directly. Zero-shot isn't
+calibrated yet, so Wrapped says which method checked each reel and can print a receipt for one method alone.
+
 ### Share from your phone (Android)
 
 The website installs as an app, and then shows up in Instagram's and TikTok's **Share** menu. Sharing a reel
@@ -183,10 +198,11 @@ How it works:
 - If it can't find or download the file, it falls back to recording the reel while it plays from the start,
   with sound (even muted), until it loops. Then you wait the reel's length plus the check.
 - YouTube Shorts with Gemini skip both: the server takes the link, like the website does.
-- **Auto (Local)**: every reel is checked, and the next ones in the feed are checked *before you reach them*
-  (the page's data lists the reels it has loaded, in order), so results are ready the moment a reel starts.
-  Scroll on and a check that's no longer wanted stops, here and on the laptop (`local_server.py` keeps only
-  each visitor's newest reel). It never records, so a reel whose file can't be found is skipped; a reel that
+- **Auto (Local or Zero-shot)**: every reel is checked, and the next ones in the feed are checked *before you
+  reach them* (the page's data lists the reels it has loaded, in order), so results are ready the moment a reel
+  starts. It uses whichever of the two is picked (Gemini costs money per reel, so never Gemini). Scroll on and a
+  check that's no longer wanted stops, here and on the laptop (`local_server.py` and `serve.py` keep only each
+  visitor's newest reel; Zero-shot can only stop a reel before it starts or between its two steps). It never records, so a reel whose file can't be found is skipped; a reel that
   failed is tried again after 30 s.
 - **Check ahead** (2, 5 or 10 reels, in the panel): how far past the reel on screen Auto checks. More is ready
   sooner on long reels, but means more downloads, and work wasted on reels you skip. It only reaches reels the

@@ -3,7 +3,8 @@
 //
 // The page's data lists the reels the feed has loaded, in order (media.js -> reels in content.js). The queue is:
 // the reel on screen first, then the next ahead() ones (2, 5 or 10, chosen in the panel). One check runs at a time (the laptop has one graphics
-// card). Scroll on, and a check that is no longer wanted stops, here and on the laptop ("newest wins").
+// card). Scroll on, and a check that is no longer wanted stops, here and on the laptop ("newest wins"). It uses
+// Local or Zero-shot, whichever is picked (autoMethod in content.js); both stop older reels the same way.
 // Needs the reel's file: auto-check never records, so a reel whose file can't be found is skipped.
 
 const ahead = () => Number($("select[name=ahead]").value) || 2;  // reels after the one on screen to check early
@@ -30,6 +31,7 @@ setInterval(() => {
 
   const wanted = queue();
   if (running && !wanted.includes(running.url)) stopRunning();  // scrolled past it: drop it
+  if (running && running.method !== autoMethod()) stopRunning();  // switched between Local and Zero-shot
   const next = wanted.find((url) => !finished.has(url) && !(failed.has(url) && Date.now() - failedAt.get(url) < RETRY_MS));
   if (!running && next) start(next);
   showOnScreen();
@@ -46,7 +48,7 @@ function queue() {
 function start(url) {
   if (!alive()) return;
   const port = chrome.runtime.connect();
-  running = { url, port };
+  running = { url, port, method: autoMethod() };  // Local or Zero-shot (content.js)
   const ping = setInterval(() => port.postMessage({ kind: "ping" }), 10_000);  // keeps the worker awake
   const end = () => {
     clearInterval(ping);
@@ -65,7 +67,7 @@ function start(url) {
       port.disconnect();
     }
   });
-  port.postMessage({ kind: "check", reel: { url }, method: "local" });
+  port.postMessage({ kind: "check", reel: { url }, method: running.method });
 }
 
 function stopRunning() {

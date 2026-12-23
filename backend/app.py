@@ -37,6 +37,8 @@ QUICK_THINKS_FROM_SECONDS = 15
 # LOCAL on the website: Render forwards the reel to the laptop running local_server.py, through a tunnel.
 LOCAL_URL = (os.getenv("LOCAL_URL") or "").rstrip("/")  # the tunnel's address; empty = Local is off
 LOCAL_OFF = "The local model is off right now: it only runs while our laptop is on. Try Direct."
+ZEROSHOT_OFF = "Zero-shot is off right now: it only runs while our laptop runs it. Try Direct."
+OFF = {"local": LOCAL_OFF, "zeroshot": ZEROSHOT_OFF}
 MAX_UPLOAD_BYTES = int(MAX_UPLOAD_MB * 1_000_000)
 TOO_BIG = f"This file is too big. The limit is {MAX_UPLOAD_MB:g} MB."
 
@@ -146,24 +148,39 @@ def health(request: Request):
             "reels_per_day": REELS_PER_IP_PER_DAY,
         },
         "local": local_is_on(),
+        "zeroshot": laptop_is_on("zeroshot"),
     }
 
 
 local_checked = {"at": -1e9, "on": False}
+zeroshot_checked = {"at": -1e9, "on": False}
 
 
-def local_is_on():
-    """Asks the laptop at most every 30 s, so the page can show whether Local works."""
-    if not LOCAL_URL:
+def laptop_url(method):
+    """Where the laptop answers for this method. Zero-shot (zeroshot/serve.py, its own venv, never imported here)
+    sits behind the same tunnel at /zeroshot, unless ZEROSHOT_URL says otherwise."""
+    if method == "zeroshot":
+        return (os.getenv("ZEROSHOT_URL") or (f"{LOCAL_URL}/zeroshot" if LOCAL_URL else "")).rstrip("/")
+    return LOCAL_URL
+
+
+def laptop_is_on(method):
+    """Asks the laptop at most every 30 s, so the page can show whether Local (or Zero-shot) works."""
+    checked = zeroshot_checked if method == "zeroshot" else local_checked
+    if not laptop_url(method):
         return False
-    if time.monotonic() - local_checked["at"] > 30:
+    if time.monotonic() - checked["at"] > 30:
         try:
-            answer = httpx2.get(f"{LOCAL_URL}/health", headers=_password(), timeout=3)
+            answer = httpx2.get(f"{laptop_url(method)}/health", headers=_password(), timeout=3)
             on = answer.status_code == 200 and answer.json().get("status") == "ok"
         except (httpx2.HTTPError, ValueError):
             on = False
-        local_checked.update(at=time.monotonic(), on=on)
-    return local_checked["on"]
+        checked.update(at=time.monotonic(), on=on)
+    return checked["on"]
+
+
+def local_is_on():
+    return laptop_is_on("local")
 
 
 def _password():
@@ -175,20 +192,22 @@ def _visitor(ip):
     return hashlib.sha256(f"{os.getenv('LOCAL_SECRET', '')} {ip}".encode()).hexdigest()[:16]
 
 
-def _open_laptop(reel, ip=""):
-    """Sends the reel to local_server.py. Gives back (connection, answer still arriving): close both after.
+def _open_laptop(reel, ip="", method="local"):
+    """Sends the reel to local_server.py (or zero-shot's serve.py). Gives back (connection, answer still
+    arriving): close both after.
 
     reel is a file, or the clean address of an Instagram or TikTok reel (links.py) for the laptop to download.
     """
+    url = laptop_url(method)
     client = httpx2.Client(timeout=300)
     headers = {**_password(), "X-Visitor": _visitor(ip)}
     try:
         if isinstance(reel, str):
-            request = client.build_request("POST", f"{LOCAL_URL}/analyze", data={"link": reel}, headers=headers)
+            request = client.build_request("POST", f"{url}/analyze", data={"link": reel}, headers=headers)
             answer = client.send(request, stream=True)
         else:
             with reel.open("rb") as video:  # the whole reel is sent before the answer starts
-                request = client.build_request("POST", f"{LOCAL_URL}/analyze", files={"file": (reel.name, video)},
+                request = client.build_request("POST", f"{url}/analyze", files={"file": (reel.name, video)},
                                                headers=headers)
                 answer = client.send(request, stream=True)
     except BaseException:
@@ -197,15 +216,16 @@ def _open_laptop(reel, ip=""):
     return client, answer
 
 
-def ask_laptop(reel, ip):
-    """The laptop's answer, passed on line by line: the scores first, then the result (see local_server.py)."""
-    if not LOCAL_URL:
-        raise ModelBusy(LOCAL_OFF)
+def ask_laptop(reel, ip, method="local"):
+    """The laptop's answer, passed on line by line: the scores first, then the result (see local_server.py).
+    Zero-shot answers the same way, with only the result line."""
+    if not laptop_url(method):
+        raise ModelBusy(OFF[method])
     try:
-        client, answer = _open_laptop(reel, ip)
+        client, answer = _open_laptop(reel, ip, method=method)
     except httpx2.HTTPError as error:
-        local_checked["at"] = -1e9  # check again next time
-        raise ModelBusy(LOCAL_OFF) from error
+        (zeroshot_checked if method == "zeroshot" else local_checked)["at"] = -1e9  # check again next time
+        raise ModelBusy(OFF[method]) from error
     if answer.status_code != 200:
         try:
             answer.read()
@@ -213,7 +233,7 @@ def ask_laptop(reel, ip):
         finally:
             answer.close()
             client.close()
-        _laptop_problem(answer.status_code, detail)
+        _laptop_problem(answer.status_code, detail, OFF[method])
 
     def lines():
         answered = False  # a reel counts only once the visitor got its result or an error
@@ -248,7 +268,7 @@ def ask_laptop(reel, ip):
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
-def _laptop_problem(status, detail):
+def _laptop_problem(status, detail, off=LOCAL_OFF):
     """Turns a refusal from the laptop (or the tunnel) into an error visitors understand."""
     if status in (400, 413) and detail:
         raise BadVideo(detail)
@@ -257,14 +277,14 @@ def _laptop_problem(status, detail):
     if status == 401:
         log.error("The laptop refused LOCAL_SECRET. Is it the same in Render and in the laptop's .env?")
     if status in (401, 404, 502, 530):  # wrong password, or the tunnel has nobody behind it
-        raise ModelBusy(LOCAL_OFF)
+        raise ModelBusy(off)
     raise ModelError(detail or "The local model couldn't score this reel.")
 
 
 @app.post("/analyze")
 def analyze(request: Request, file: UploadFile | None = File(None),
             link: str = Form(""), seconds: float = Form(0),
-            method: Literal["direct", "grounded", "text", "quick", "local"] = Form("direct")):
+            method: Literal["direct", "grounded", "text", "quick", "local", "zeroshot"] = Form("direct")):
     """Takes a video file, or a YouTube Shorts link and its length in seconds."""
     # A plain def: FastAPI runs it in a thread, so slow model calls don't block others.
     if link:
@@ -331,6 +351,8 @@ def score(request, method, duration, direct, *video):
             result = analyze_text(*video)
         elif method == "local":
             return ask_laptop(*video, ip)  # lines of JSON, not one answer
+        elif method == "zeroshot":
+            return ask_laptop(*video, ip, method="zeroshot")
         elif method == "quick":
             thinking = "medium" if duration >= QUICK_THINKS_FROM_SECONDS else None
             result = {**direct(*video, model=QUICK_MODEL, thinking=thinking), "method": "quick"}
