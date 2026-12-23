@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How ReelCheck works</title>
-<meta name="description" content="Five ways to score a reel for persuasion, one shared rubric, and how we tested all of it.">
+<meta name="description" content="Four ways to score a reel for persuasion, one shared rubric, and how we tested all of it.">
 <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   @font-face {
@@ -418,8 +418,8 @@
 <section class="band">
   <div class="wrap hero">
     <div>
-      <h1 class="display reveal"><span>Five ways</span><span>to read</span><span class="blue">a reel</span></h1>
-      <p class="intro reveal d2">The demo shows scores popping up while you scroll. This page shows the work behind them: one shared rubric, five methods that see the reel in different ways, an AI model running on our own laptop, and the tests we used to check whether any of it is right.</p>
+      <h1 class="display reveal"><span>Four ways</span><span>to read</span><span class="blue">a reel</span></h1>
+      <p class="intro reveal d2">The demo shows scores popping up while you scroll. This page shows the work behind them: one shared rubric, four methods that see the reel in different ways, an AI model running on our own laptop, and the tests we used to check whether any of it is right.</p>
     </div>
     <div class="reveal d3">
       <article class="card" id="hero-card" aria-live="polite">
@@ -436,7 +436,7 @@
   </div>
   <div class="wrap">
     <div class="stats reveal d4">
-      <div><strong class="num" data-count="5">5</strong><small>Methods, one rubric</small></div>
+      <div><strong class="num" data-count="4">4</strong><small>Methods, one rubric</small></div>
       <div><strong class="num" data-count="122">122</strong><small>Automated tests</small></div>
       <div><strong class="num" data-count="6100" data-plus>6,100+</strong><small>Lines we wrote</small></div>
       <div><strong class="num" data-count="29" data-prefix="×">×29</strong><small>Faster first scores</small></div>
@@ -524,9 +524,9 @@
 <!-- 03 METHODS -->
 <section class="band" id="methods">
   <div class="wrap">
-    <p class="kicker reveal"><b>03</b>Five methods</p>
-    <h2 class="display reveal d1">Same rubric, five ways to see</h2>
-    <p class="intro reveal d2">Only one of them is close to “send the video to an AI”. The others measure first, translate the reel into text, run on our own graphics card, or use no language model at all. Pick one to see how it works.</p>
+    <p class="kicker reveal"><b>03</b>Four methods</p>
+    <h2 class="display reveal d1">Same rubric, four ways to see</h2>
+    <p class="intro reveal d2">Only one of them is close to “send the video to an AI”. The others measure the reel first, run on our own graphics card, or turn it into text with no language model at all. Pick one to see how it works.</p>
     <div class="tabs reveal d3" role="tablist" aria-label="Methods" id="tabs"></div>
     <div class="panel reveal d3" role="tabpanel" id="panel" aria-labelledby="">
       <div class="panel-top"><h3 class="display" id="p-title"></h3><span id="p-meta"></span></div>
@@ -545,7 +545,7 @@
     <div class="split">
       <pre class="code reveal d2" id="code" aria-label="Part of rubric.py"></pre>
       <ul class="rules">
-        <li class="reveal d2"><b>Same words in every prompt</b><span class="muted">DIRECT, GROUNDED, TEXT and LOCAL all build their prompt from <code>rubric_text()</code>, <code>SCORING_RULES</code> and <code>OUTPUT_FORMAT</code>, unchanged.</span></li>
+        <li class="reveal d2"><b>Same words in every prompt</b><span class="muted">DIRECT, GROUNDED and LOCAL all build their prompt from <code>rubric_text()</code>, <code>SCORING_RULES</code> and <code>OUTPUT_FORMAT</code>, unchanged. TEXT uses no prompt, but writes the same result format.</span></li>
         <li class="reveal d3"><b>Change a word, re-run everything</b><span class="muted">The prompt text is part of each result’s <code>config_id</code>. Edit one word and every old result stops counting.</span></li>
         <li class="reveal d4"><b>A broken answer is never a zero</b><span class="muted"><code>validate_result</code> never crashes. It clamps scores, drops evidence with impossible times, flags scores without evidence, and marks unreadable output invalid so it’s never saved or compared.</span></li>
         <li class="reveal d5"><b>Tested without paying</b><span class="muted">122 tests. The ones that touch Gemini use a fake one, so they check our code without spending money.</span></li>
@@ -635,9 +635,9 @@
 <!-- 08 ZERO-SHOT -->
 <section class="band" id="zeroshot">
   <div class="wrap">
-    <p class="kicker reveal"><b>08</b>No language model at all</p>
-    <h2 class="display reveal d1">Zero-shot: nine small models and our rules</h2>
-    <p class="intro reveal d2">An experiment: can ready-made, single-purpose models do the job with no LLM, no API and no training? Each one hears or sees one thing, and rules we wrote turn their outputs into the four scores. About 3 to 12 seconds per 30-second clip, on a plain CPU.</p>
+    <p class="kicker reveal"><b>08</b>Raymond’s method</p>
+    <h2 class="display reveal d1">Text: nine small models and a set of rules</h2>
+    <p class="intro reveal d2">The TEXT method asks: can ready-made, single-purpose models do the job with no LLM, no API and no training? Each one hears or sees one thing, and rules we wrote turn their outputs into the four scores. About 3 to 12 seconds per 30-second clip, on a plain CPU.</p>
     <div class="models reveal d3">
       <div><small>Speech or not</small><b>Silero VAD</b></div>
       <div><small>Words and their times</small><b>faster-whisper</b></div>
@@ -667,10 +667,10 @@
         <div class="target"><span>our target 0.6</span></div>
         <div class="kpin up good" style="--k:67%"><i></i><span><b>0.67</b><em>Local vs us, 5 entertainment Shorts</em></span></div>
         <div class="kpin down" style="--k:30%"><i></i><span><b>0.30</b><em>Local vs us, 12 news reels</em></span></div>
-        <div class="kpin up" style="--k:10%"><i></i><span><b>~0.1</b><em>Zero-shot vs Local, 17 reels</em></span></div>
+        <div class="kpin up" style="--k:10%"><i></i><span><b>~0.1</b><em>Text vs Local, 17 reels</em></span></div>
       </div>
       <div class="kaxis"><span>0 · guessing</span><span>0.5</span><span>1 · perfect</span></div>
-      <ul class="klist"><li><b>0.67</b> Local vs us, 5 entertainment Shorts</li><li><b>0.30</b> Local vs us, 12 news reels</li><li><b>~0.1</b> Zero-shot vs Local, 17 reels</li></ul>
+      <ul class="klist"><li><b>0.67</b> Local vs us, 5 entertainment Shorts</li><li><b>0.30</b> Local vs us, 12 news reels</li><li><b>~0.1</b> Text vs Local, 17 reels</li></ul>
     </div>
     <ul class="honest reveal d3">
       <li><b>Never tune on the test reels</b><span class="muted">Prompt and setting changes are tried on reels that aren’t in the final comparison.</span></li>
@@ -722,7 +722,7 @@
     <h2 class="display reveal d1">What we don’t know yet</h2>
     <div class="next">
       <div class="reveal d2"><h3 class="display">Open questions</h3><ul>
-        <li><b>Which method is most accurate</b><span class="muted">We have 12 labeled reels and one labeler so far. That’s too few to rank five methods.</span></li>
+        <li><b>Which method is most accurate</b><span class="muted">We have 12 labeled reels and one labeler so far. That’s too few to rank four methods.</span></li>
         <li><b>Can Local be fixed on news?</b><span class="muted">It gave 1 2 2 1 to 6 of 20 news reels: a default answer, not judgment.</span></li>
         <li><b>How Gemini does on the same news reels</b><span class="muted">Not run yet. The free tier allows 20 requests a day per model.</span></li>
       </ul></div>
@@ -785,16 +785,21 @@ function countUp(el) {
     if (k < 1) requestAnimationFrame(tick);
   })(t0);
 }
-const seen = new IntersectionObserver(entries => {
-  for (const e of entries) {
-    if (!e.isIntersecting) continue;
-    e.target.classList.add("in");
-    e.target.querySelectorAll("[data-count]").forEach(countUp);
-    if (e.target.matches("[data-count]")) countUp(e.target);
-    seen.unobserve(e.target);
-  }
-}, { threshold: 0.18 });
-document.querySelectorAll(".reveal, .chart, .stack").forEach(el => seen.observe(el));
+// Position on screen, not IntersectionObserver: Chrome counts a hidden element's own
+// clip-path there, so a fully clipped element always reads as 0% visible.
+let waiting = [...document.querySelectorAll(".reveal, .chart, .stack, .code")];
+function reveal() {
+  if (!waiting.length) return;
+  const line = innerHeight * 0.9;
+  waiting = waiting.filter(el => {
+    if (el.getBoundingClientRect().top > line) return true;
+    el.classList.add("in");
+    el.querySelectorAll("[data-count]").forEach(countUp);
+    if (el.matches("[data-count]")) countUp(el);
+    return false;
+  });
+}
+addEventListener("resize", reveal);
 
 // Reading progress bar in the header.
 const bar = document.querySelector(".progress");
@@ -802,6 +807,7 @@ function onScroll() {
   const h = document.documentElement;
   bar.style.setProperty("--read", (h.scrollTop / (h.scrollHeight - h.clientHeight)).toFixed(4));
   story();
+  reveal();
 }
 addEventListener("scroll", onScroll, { passive: true });
 
@@ -883,15 +889,6 @@ const METHODS = [
     facts: [["Why it exists", "Models are bad at counting cuts. Give them the facts, let them judge."],
             ["The catch", "It decodes the whole video, which is slow on the server’s tenth of a CPU."],
             ["Kept separate", "Never run through check_evidence: it was told where the cuts are."]] },
-  { id: "text", name: "Text", meta: "Raymond’s method · being built now",
-    flow: [["Input", "The reel", "Video and sound"],
-           ["ffmpeg", "Takes it apart", "Frames, hard-cut times, audio"],
-           ["Gemini", "Describes, never judges", "Sound and frames, without seeing the rubric", 1],
-           ["Script", "Channel-tagged text", "[words] [sound] [visuals] with times"],
-           ["Gemini, text only", "Scores the script", "Same rubric and rules as Direct", 1]],
-    facts: [["Why it exists", "Tests whether a model needs to see the reel, or whether a good description is enough."],
-            ["The rule that keeps it honest", "The describers never see the rubric. If they did, this would be Direct in disguise."],
-            ["What it gives up", "Anything the description leaves out, the scorer can’t know."]] },
   { id: "local", name: "Local", meta: "Gemma 4 E4B, 4-bit, in llama.cpp · our laptop",
     flow: [["Input", "The reel", "From the website or the extension"],
            ["ffmpeg", "Frames and sound", "Up to 60 timed frames, sound in 30 s pieces"],
@@ -901,14 +898,14 @@ const METHODS = [
     facts: [["Why it exists", "No API key, no daily limit, nothing leaves the laptop, and a model we can fine-tune."],
             ["What we found", "Fine on entertainment Shorts (kappa 0.67), poor on news (about 0.3): it treats normal news editing as removing context."],
             ["Hint from the data", "A quarter of the frames barely changed its scores, so it leans on sound and words."]] },
-  { id: "zeroshot", name: "Zero-shot", meta: "Experiment · pretrained models + rules, no LLM",
+  { id: "text", name: "Text", meta: "Raymond’s method · pretrained models + rules, no LLM (zero-shot)",
     flow: [["Input", "First 30 s", "Video and sound"],
            ["Listen", "Speech, words, music", "Silero, Whisper, Demucs, CLAP, emotion2vec"],
            ["Read", "Captions and phrases", "RapidOCR, propaganda BERT, NLI"],
            ["Rules", "Our thresholds", "Calibrated on clips outside the test", 1],
            ["Out", "0–3 per category", "Same result format, so compare.py reads it"]],
     facts: [["Why it exists", "A check that every part is explainable, with no language model making the call."],
-            ["Speed", "3–12 s per 30 s clip on a desktop CPU. Too heavy for our 512 MB server."],
+            ["Speed", "3–12 s per 30 s clip on a desktop CPU. Too heavy for our 512 MB server, so the Text tab runs it from our own computer (serve.py)."],
             ["What we found", "It and Local agree barely better than chance (kappa about 0.1)."]] },
 ];
 const tabs = document.getElementById("tabs");
@@ -961,7 +958,6 @@ const CODE = [
   document.getElementById("code").innerHTML = lines.map((l, i) =>
     `<span class="line" style="--i:${i}">${l.map(([c, t]) => c ? `<span class="${c}">${esc(t)}</span>` : esc(t)).join("") || " "}</span>`).join("");
 })();
-seen.observe(document.getElementById("code"));
 
 onScroll();
 </script>
